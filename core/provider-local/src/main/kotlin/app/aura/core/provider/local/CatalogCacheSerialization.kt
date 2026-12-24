@@ -163,20 +163,40 @@ fun decodeComicDetail(text: String): ComicDetail? {
     )
 }
 
+private fun encodeComment(comment: ComicComment): JsonObject {
+    return buildJsonObject {
+        put("id", comment.id)
+        put("author", comment.author)
+        put("content", comment.content)
+        comment.createdAt?.let { put("createdAt", it) }
+        put("likes", comment.likes)
+        put("replyCount", comment.replyCount)
+        if (comment.replies.isNotEmpty()) {
+            put("replies", JsonArray(comment.replies.map { reply -> encodeComment(reply) }))
+        }
+    }
+}
+
+private fun decodeComment(obj: JsonObject): ComicComment {
+    val replies = (obj["replies"] as? JsonArray)?.mapNotNull { element ->
+        (element as? JsonObject)?.let(::decodeComment)
+    }.orEmpty()
+    return ComicComment(
+        id = obj.string("id"),
+        author = obj.string("author"),
+        content = obj.string("content"),
+        createdAt = obj.string("createdAt").ifBlank { null },
+        likes = obj.int("likes") ?: 0,
+        replyCount = obj.int("replyCount") ?: replies.size,
+        replies = replies,
+    )
+}
+
 fun encodeCommentPage(result: PagedResult<ComicComment>): String {
     return buildJsonObject {
         put("page", result.page)
         put("hasMore", result.hasMore)
-        put("items", JsonArray(result.items.map { comment ->
-            buildJsonObject {
-                put("id", comment.id)
-                put("author", comment.author)
-                put("content", comment.content)
-                comment.createdAt?.let { put("createdAt", it) }
-                put("likes", comment.likes)
-                put("replyCount", comment.replyCount)
-            }
-        }))
+        put("items", JsonArray(result.items.map { comment -> encodeComment(comment) }))
     }.toString()
 }
 
@@ -184,14 +204,7 @@ fun decodeCommentPage(text: String): PagedResult<ComicComment>? {
     val root = runCatching { Json.parseToJsonElement(text) as? JsonObject }.getOrNull() ?: return null
     val items = (root["items"] as? JsonArray)?.mapNotNull { element ->
         val obj = element as? JsonObject ?: return@mapNotNull null
-        ComicComment(
-            id = obj.string("id"),
-            author = obj.string("author"),
-            content = obj.string("content"),
-            createdAt = obj.string("createdAt").ifBlank { null },
-            likes = obj.int("likes") ?: 0,
-            replyCount = obj.int("replyCount") ?: 0,
-        )
+        decodeComment(obj)
     } ?: return null
     return PagedResult(
         items = items,

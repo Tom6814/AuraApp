@@ -23,7 +23,8 @@ import kotlinx.serialization.json.jsonPrimitive
 class AndroidPluginHost(
     context: Context,
 ) : PluginHost {
-    private val preferences = context.applicationContext.getSharedPreferences("aura_launch", Context.MODE_PRIVATE)
+    private val appContext = context.applicationContext
+    private val preferences = appContext.getSharedPreferences("aura_launch", Context.MODE_PRIVATE)
 
     override suspend fun install(packageBytes: ByteArray): PluginInstallResult {
         if (packageBytes.size > MAX_PACKAGE_BYTES) {
@@ -109,6 +110,10 @@ class AndroidPluginHost(
             .remove(scriptSourceKey(pluginId))
             .remove(scriptEnabledKey(pluginId))
             .remove(scriptLogKey(pluginId))
+            .apply()
+        appContext.getSharedPreferences("aura_plugin_data_$pluginId", Context.MODE_PRIVATE)
+            .edit()
+            .clear()
             .apply()
     }
 

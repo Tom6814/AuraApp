@@ -168,6 +168,9 @@ fun CatalogExperience(
     fun navigateBack() {
         if (stack.size > 1) {
             stack.removeAt(stack.lastIndex)
+            if (stack.size == 1 && onBrowseRootBack != null) {
+                onBrowseRootBack.invoke()
+            }
         }
     }
 
@@ -1756,6 +1759,8 @@ private fun ComicReaderScreen(
     val context = LocalContext.current
     var allChapters by remember(comic.source, comic.id) { mutableStateOf<List<ChapterSummary>>(emptyList()) }
     var chapterPickerOpen by remember { mutableStateOf(false) }
+    var zoomScale by remember(chapterSummary.id) { mutableStateOf(1f) }
+    var zoomOffset by remember(chapterSummary.id) { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
 
     LaunchedEffect(comic.source, comic.id) {
         runCatching { providers.catalog.comic(comic.source, comic.id) }
@@ -1882,8 +1887,40 @@ private fun ComicReaderScreen(
             .fillMaxSize()
             .background(readerBackground)
             .pointerInput(chapterSummary.id, pages.size) {
-                detectTapGestures {
-                    controlsVisible = !controlsVisible
+                detectTapGestures(
+                    onTap = {
+                        controlsVisible = !controlsVisible
+                    },
+                    onDoubleTap = { tap ->
+                        if (zoomScale > 1f) {
+                            zoomScale = 1f
+                            zoomOffset = androidx.compose.ui.geometry.Offset.Zero
+                        } else {
+                            zoomScale = 2.5f
+                            val centerX = size.width / 2f
+                            val centerY = size.height / 2f
+                            zoomOffset = androidx.compose.ui.geometry.Offset(
+                                (centerX - tap.x) * (zoomScale - 1f),
+                                (centerY - tap.y) * (zoomScale - 1f),
+                            )
+                        }
+                    },
+                )
+            }
+            .pointerInput(chapterSummary.id) {
+                detectTransformGestures { _, pan, zoom, _ ->
+                    val next = (zoomScale * zoom).coerceIn(1f, 5f)
+                    zoomScale = next
+                    zoomOffset = if (next > 1f) {
+                        val maxX = size.width * (next - 1f) / 2f
+                        val maxY = size.height * (next - 1f) / 2f
+                        androidx.compose.ui.geometry.Offset(
+                            (zoomOffset.x + pan.x).coerceIn(-maxX, maxX),
+                            (zoomOffset.y + pan.y).coerceIn(-maxY, maxY),
+                        )
+                    } else {
+                        androidx.compose.ui.geometry.Offset.Zero
+                    }
                 }
             },
     ) {
@@ -1913,7 +1950,15 @@ private fun ComicReaderScreen(
             }
             else -> LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize(),
+                userScrollEnabled = zoomScale <= 1f,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        scaleX = zoomScale
+                        scaleY = zoomScale
+                        translationX = zoomOffset.x
+                        translationY = zoomOffset.y
+                    },
             ) {
                 items(
                     count = pages.size,
@@ -2042,7 +2087,8 @@ private fun ComicReaderScreen(
                         color = Color(0x59FFF4EA),
                     ) {
                         Text(
-                            text = chapter?.title?.ifBlank { chapterSummary.title } ?: chapterSummary.title,
+                            text = chapter?.title?.ifBlank { null }
+                                ?: chapterSummary.title.ifBlank { "第 ${chapterSummary.index + 1} 话" },
                             modifier = Modifier.padding(vertical = 11.dp, horizontal = 8.dp),
                             color = Color(0xFFFFF3EA),
                             style = MaterialTheme.typography.labelLarge,
@@ -2158,57 +2204,7 @@ private fun ReaderPageImage(
                     CircularProgressIndicator()
                 }
             }
-            is coil.compose.AsyncImagePainter.State.Success -> {
-                var scale by remember { mutableStateOf(1f) }
-                var offset by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clipToBounds()
-                        .pointerInput(url) {
-                            detectTapGestures(
-                                onDoubleTap = { tap ->
-                                    if (scale > 1f) {
-                                        scale = 1f
-                                        offset = androidx.compose.ui.geometry.Offset.Zero
-                                    } else {
-                                        scale = 2.5f
-                                        val centerX = size.width / 2f
-                                        val centerY = size.height / 2f
-                                        offset = androidx.compose.ui.geometry.Offset(
-                                            (centerX - tap.x) * (scale - 1f),
-                                            (centerY - tap.y) * (scale - 1f),
-                                        )
-                                    }
-                                },
-                            )
-                        }
-                        .pointerInput(url) {
-                            detectTransformGestures { _, pan, zoom, _ ->
-                                val next = (scale * zoom).coerceIn(1f, 5f)
-                                scale = next
-                                offset = if (next > 1f) {
-                                    val maxX = size.width * (next - 1f) / 2f
-                                    val maxY = size.height * (next - 1f) / 2f
-                                    androidx.compose.ui.geometry.Offset(
-                                        (offset.x + pan.x).coerceIn(-maxX, maxX),
-                                        (offset.y + pan.y).coerceIn(-maxY, maxY),
-                                    )
-                                } else {
-                                    androidx.compose.ui.geometry.Offset.Zero
-                                }
-                            }
-                        }
-                        .graphicsLayer {
-                            scaleX = scale
-                            scaleY = scale
-                            translationX = offset.x
-                            translationY = offset.y
-                        },
-                ) {
-                    this@SubcomposeAsyncImage.SubcomposeAsyncImageContent()
-                }
-            }
+            is coil.compose.AsyncImagePainter.State.Success -> SubcomposeAsyncImageContent()
         }
     }
 }
