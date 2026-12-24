@@ -3,12 +3,17 @@ package app.aura
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Rect
 import android.graphics.drawable.BitmapDrawable
 import coil.ImageLoader
 import coil.decode.DataSource
+import coil.disk.DiskCache
+import coil.memory.MemoryCache
 import coil.fetch.DrawableResult
 import coil.fetch.Fetcher
 import coil.request.Options
+import androidx.compose.runtime.mutableStateMapOf
 import java.security.MessageDigest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -25,10 +30,33 @@ data class AuraImageRequest(
 fun auraImageLoader(context: Context): ImageLoader {
     val client = OkHttpClient.Builder().build()
     return ImageLoader.Builder(context)
+        .memoryCache {
+            MemoryCache.Builder(context)
+                .maxSizePercent(0.18)
+                .build()
+        }
+        .diskCache {
+            DiskCache.Builder()
+                .directory(context.cacheDir.resolve("image_cache"))
+                .maxSizeBytes(96L * 1024L * 1024L)
+                .build()
+        }
         .components {
             add(JmDescrambleFetcher.Factory(client))
         }
         .build()
+}
+
+object ReaderImageMetrics {
+    private val widthHeightRatios = mutableStateMapOf<String, Float>()
+
+    fun record(url: String, width: Int, height: Int) {
+        if (width > 0 && height > 0) {
+            widthHeightRatios[url] = (width.toFloat() / height.toFloat()).coerceIn(0.2f, 1.4f)
+        }
+    }
+
+    fun widthHeightRatio(url: String): Float? = widthHeightRatios[url]
 }
 
 private class JmDescrambleFetcher(
@@ -49,6 +77,7 @@ private class JmDescrambleFetcher(
         }
         val decoded = decodeReaderBitmap(bytes)
             ?: error("图片格式无法解码")
+        ReaderImageMetrics.record(data.url, decoded.width, decoded.height)
         val rearranged = if (data.needsDescramble()) {
             val imageName = data.url.substringAfterLast('/').substringBeforeLast('.')
             val episodeId = data.photoId?.toLongOrNull() ?: 0L
@@ -110,9 +139,8 @@ private class JmDescrambleFetcher(
 private fun descrambleBitmap(source: Bitmap, slices: Int): Bitmap {
     val width = source.width
     val height = source.height
-    val pixels = IntArray(width * height)
-    source.getPixels(pixels, 0, width, 0, 0, width, height)
-    val output = IntArray(width * height)
+    val output = Bitmap.createBitmap(width, height, source.config ?: Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(output)
     val remainder = height % slices
     val sliceHeight = height / slices
     var outputY = 0
@@ -126,16 +154,16 @@ private fun descrambleBitmap(source: Bitmap, slices: Int): Bitmap {
         if (segmentHeight <= 0) {
             continue
         }
-        System.arraycopy(
-            pixels,
-            startY * width,
-            output,
-            outputY * width,
-            segmentHeight * width,
+        canvas.drawBitmap(
+            source,
+            Rect(0, startY, width, endY),
+            Rect(0, outputY, width, outputY + segmentHeight),
+            null,
         )
         outputY += segmentHeight
     }
-    return Bitmap.createBitmap(output, width, height, source.config ?: Bitmap.Config.ARGB_8888)
+    source.recycle()
+    return output
 }
 
 private fun segmentationNum(episodeId: Long, scrambleId: Long, imageName: String): Int {

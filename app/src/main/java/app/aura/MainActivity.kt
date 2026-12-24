@@ -4,6 +4,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -26,12 +27,16 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,11 +44,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import app.aura.core.domain.ClientMode
 import app.aura.core.domain.ClientProviderBundle
 import app.aura.core.domain.ProviderCapabilities
@@ -91,7 +98,6 @@ fun AuraRoot(
 ) {
     var ageConfirmed by remember { mutableStateOf(initialAgeConfirmed) }
     var selectedMode by remember { mutableStateOf(initialMode) }
-    var showSettings by remember { mutableStateOf(false) }
     var watermarkRemovalEnabled by remember { mutableStateOf(initialWatermarkRemovalEnabled) }
     val mode = selectedMode
     val context = LocalContext.current
@@ -116,7 +122,7 @@ fun AuraRoot(
                         onModeSelected(it)
                     },
                 )
-                showSettings -> SettingsScreen(
+                else -> HomeScreen(
                     mode = mode,
                     providers = providers,
                     watermarkRemovalEnabled = watermarkRemovalEnabled,
@@ -128,13 +134,6 @@ fun AuraRoot(
                         selectedMode = it
                         onModeSelected(it)
                     },
-                    onBack = { showSettings = false },
-                )
-                else -> HomeScreen(
-                    mode = mode,
-                    providers = providers,
-                    watermarkRemovalEnabled = watermarkRemovalEnabled,
-                    onOpenSettings = { showSettings = true },
                 )
             }
         }
@@ -174,31 +173,13 @@ private fun BrandHeader(modifier: Modifier = Modifier) {
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
+        Image(
+            painter = painterResource(R.drawable.ic_launcher),
+            contentDescription = "Aura 图标",
             modifier = Modifier
                 .size(42.dp)
-                .border(
-                    width = 1.dp,
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
-                    shape = RoundedCornerShape(14.dp),
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(30.dp)
-                    .border(
-                        width = 6.dp,
-                        brush = Brush.linearGradient(
-                            colors = listOf(
-                                MaterialTheme.colorScheme.primary,
-                                MaterialTheme.colorScheme.tertiary,
-                            ),
-                        ),
-                        shape = CircleShape,
-                    ),
-            )
-        }
+                .clip(RoundedCornerShape(14.dp)),
+        )
         Column(modifier = Modifier.padding(start = 12.dp)) {
             Text(
                 text = "Aura",
@@ -452,48 +433,236 @@ private fun SoftPill(text: String) {
     }
 }
 
+private enum class HomeTab(
+    val label: String,
+    val iconRes: Int,
+) {
+    Browse("浏览", R.drawable.ic_nav_browse),
+    Library("书架", R.drawable.ic_nav_library),
+    Downloads("下载", R.drawable.ic_nav_download),
+    Plugins("插件", R.drawable.ic_nav_plugin),
+    Settings("设置", R.drawable.ic_nav_settings),
+}
+
 @Composable
 private fun HomeScreen(
     mode: ClientMode,
     providers: ClientProviderBundle,
     watermarkRemovalEnabled: Boolean,
-    onOpenSettings: () -> Unit,
+    onWatermarkRemovalChanged: (Boolean) -> Unit,
+    onModeSelected: (ClientMode) -> Unit,
+) {
+    var selectedTab by remember { mutableStateOf(HomeTab.Browse) }
+    var readerActive by remember { mutableStateOf(false) }
+    val immersiveReader = readerActive && selectedTab == HomeTab.Browse
+
+    LaunchedEffect(selectedTab) {
+        if (selectedTab != HomeTab.Browse) {
+            readerActive = false
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .then(if (immersiveReader) Modifier else Modifier.systemBarsPadding()),
+    ) {
+        if (!immersiveReader) {
+            MainTopBar(
+                mode = mode,
+                tab = selectedTab,
+            )
+        }
+        Box(modifier = Modifier.weight(1f)) {
+            when (selectedTab) {
+                HomeTab.Browse -> CatalogExperience(
+                    providers = providers,
+                    watermarkRemovalEnabled = watermarkRemovalEnabled,
+                    modifier = if (immersiveReader) {
+                        Modifier.fillMaxSize()
+                    } else {
+                        Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 18.dp)
+                    },
+                    onReaderActiveChanged = { readerActive = it },
+                )
+                HomeTab.Library -> FeaturePlaceholderScreen(
+                    iconRes = HomeTab.Library.iconRes,
+                    title = "书架",
+                    body = "本地书架、继续阅读和 Aura 历史同步会放在这里。",
+                    bullets = listOf("每部作品保留最新阅读位置", "Aura 模式按服务端确认结果合并", "收藏仍优先复用上游账号能力"),
+                )
+                HomeTab.Downloads -> FeaturePlaceholderScreen(
+                    iconRes = HomeTab.Downloads.iconRes,
+                    title = "下载",
+                    body = "App 本地下载和服务器代下载会分开展示，避免任务语义混在一起。",
+                    bullets = listOf("本地下载优先控制内存与电量", "服务器任务支持轮询与断点续传", "完成后可导出 ZIP / CBZ / EPUB"),
+                )
+                HomeTab.Plugins -> FeaturePlaceholderScreen(
+                    iconRes = HomeTab.Plugins.iconRes,
+                    title = "插件",
+                    body = "这里会是小白友好的插件列表：先管总开关，点进去再看权限和日志。",
+                    bullets = listOf("JS / WASM 脚本插件", "高风险权限逐项授权", "第三方原生二进制默认禁止执行"),
+                )
+                HomeTab.Settings -> SettingsScreen(
+                    mode = mode,
+                    providers = providers,
+                    watermarkRemovalEnabled = watermarkRemovalEnabled,
+                    onWatermarkRemovalChanged = onWatermarkRemovalChanged,
+                    onModeSelected = onModeSelected,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 24.dp),
+                )
+            }
+        }
+        if (!immersiveReader) {
+            NavigationBar(
+                containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                tonalElevation = 3.dp,
+            ) {
+                HomeTab.entries.forEach { tab ->
+                    NavigationBarItem(
+                        selected = selectedTab == tab,
+                        onClick = { selectedTab = tab },
+                        icon = {
+                            Icon(
+                                painter = painterResource(tab.iconRes),
+                                contentDescription = tab.label,
+                            )
+                        },
+                        label = { Text(tab.label) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MainTopBar(
+    mode: ClientMode,
+    tab: HomeTab,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 18.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Image(
+            painter = painterResource(R.drawable.ic_launcher),
+            contentDescription = "Aura 图标",
+            modifier = Modifier
+                .size(42.dp)
+                .clip(RoundedCornerShape(13.dp)),
+        )
+        Column(modifier = Modifier.padding(start = 12.dp).weight(1f)) {
+            Text(
+                text = tab.label,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                text = if (mode == ClientMode.Aura) "Aura 同步已启用" else "本地直连模式",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Surface(
+            shape = RoundedCornerShape(50),
+            color = MaterialTheme.colorScheme.primaryContainer,
+        ) {
+            Text(
+                text = if (mode == ClientMode.Aura) "Aura" else "本地",
+                modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+    }
+}
+
+@Composable
+private fun FeaturePlaceholderScreen(
+    iconRes: Int,
+    title: String,
+    body: String,
+    bullets: List<String>,
 ) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .systemBarsPadding()
-            .padding(horizontal = 18.dp, vertical = 14.dp),
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp, vertical = 12.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
+        Card(
+            shape = RoundedCornerShape(28.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
         ) {
-            BrandHeader(modifier = Modifier.weight(1f))
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = MaterialTheme.colorScheme.primaryContainer,
-            ) {
+            Column(modifier = Modifier.padding(24.dp)) {
+                Box(
+                    modifier = Modifier
+                        .size(54.dp)
+                        .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(iconRes),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(27.dp),
+                    )
+                }
                 Text(
-                    text = if (mode == ClientMode.Aura) "Aura" else "本地",
-                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.SemiBold,
+                    text = title,
+                    modifier = Modifier.padding(top = 18.dp),
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = body,
+                    modifier = Modifier.padding(top = 8.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            TextButton(onClick = onOpenSettings) {
-                Text("设置")
+        }
+        Text(
+            text = "已经确定的方向",
+            modifier = Modifier.padding(top = 24.dp),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+        )
+        bullets.forEach { item ->
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 10.dp),
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 1.dp,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 13.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .background(MaterialTheme.colorScheme.primary, CircleShape),
+                    )
+                    Text(
+                        text = item,
+                        modifier = Modifier.padding(start = 10.dp),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
             }
         }
-        CatalogExperience(
-            providers = providers,
-            watermarkRemovalEnabled = watermarkRemovalEnabled,
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-                .padding(top = 14.dp),
-        )
     }
 }
 
@@ -504,27 +673,16 @@ private fun SettingsScreen(
     watermarkRemovalEnabled: Boolean,
     onWatermarkRemovalChanged: (Boolean) -> Unit,
     onModeSelected: (ClientMode) -> Unit,
-    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .systemBarsPadding()
+        modifier = modifier
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 20.dp),
+            .padding(bottom = 24.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            TextButton(onClick = onBack) {
-                Text("返回")
-            }
-            Spacer(modifier = Modifier.weight(1f))
-        }
         Text(
             text = "设置",
-            modifier = Modifier.padding(top = 12.dp),
+            modifier = Modifier.padding(top = 4.dp),
             style = MaterialTheme.typography.headlineLarge,
             fontWeight = FontWeight.Bold,
         )

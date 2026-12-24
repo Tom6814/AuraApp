@@ -1,6 +1,11 @@
 package app.aura
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,8 +18,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -28,12 +36,15 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,8 +54,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -55,9 +72,16 @@ import app.aura.core.domain.ClientProviderBundle
 import app.aura.core.domain.ComicDetail
 import app.aura.core.domain.ComicSummary
 import app.aura.core.domain.ContentSource
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import coil.compose.AsyncImage
 import coil.compose.SubcomposeAsyncImage
 import coil.compose.SubcomposeAsyncImageContent
+import coil.request.ImageRequest
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -83,11 +107,16 @@ fun CatalogExperience(
     providers: ClientProviderBundle,
     watermarkRemovalEnabled: Boolean,
     modifier: Modifier = Modifier,
+    onReaderActiveChanged: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
     val imageLoader = remember { auraImageLoader(context) }
     var destination by remember { mutableStateOf<CatalogDestination>(CatalogDestination.Browse) }
     val browseState = remember { CatalogBrowseState() }
+
+    LaunchedEffect(destination) {
+        onReaderActiveChanged(destination is CatalogDestination.Reader)
+    }
 
     if (destination != CatalogDestination.Browse) {
         BackHandler {
@@ -509,6 +538,11 @@ private fun ComicReaderScreen(
     var chapter by remember(chapterSummary.id) { mutableStateOf<ChapterDetail?>(null) }
     var loading by remember(chapterSummary.id) { mutableStateOf(true) }
     var error by remember(chapterSummary.id) { mutableStateOf<String?>(null) }
+    var controlsVisible by remember(chapterSummary.id) { mutableStateOf(true) }
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val view = LocalView.current
+    val context = LocalContext.current
 
     LaunchedEffect(chapterSummary.id) {
         loading = true
@@ -522,20 +556,92 @@ private fun ComicReaderScreen(
         }
     }
 
-    Column(modifier = modifier.fillMaxSize()) {
-        DetailTopBar(title = chapterSummary.title, onBack = onBack)
-        when {
-            loading -> LoadingBlock(modifier = Modifier.fillMaxSize())
-            error != null -> EmptyBlock(
-                title = "这一章暂时打不开",
-                body = error.orEmpty(),
-                modifier = Modifier.fillMaxSize(),
+    LaunchedEffect(chapter?.id, watermarkRemovalEnabled) {
+        chapter?.pages.orEmpty().take(4).forEach { page ->
+            imageLoader.enqueue(
+                ImageRequest.Builder(context)
+                    .data(
+                        AuraImageRequest(
+                            url = page.imageUrl,
+                            photoId = page.photoId,
+                            scrambleId = page.scrambleId,
+                            removeWatermark = watermarkRemovalEnabled,
+                        ),
+                    )
+                    .build(),
             )
+        }
+    }
+
+    DisposableEffect(controlsVisible) {
+        val activity = view.context.findActivity()
+        val window = activity?.window
+        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+        controller?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (controlsVisible) {
+            controller?.show(WindowInsetsCompat.Type.systemBars())
+        } else {
+            controller?.hide(WindowInsetsCompat.Type.systemBars())
+        }
+        onDispose {
+            controller?.show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
+    val readerBackground = Color(0xFF151110)
+    val pages = chapter?.pages.orEmpty()
+    val currentPage = (listState.firstVisibleItemIndex + 1).coerceIn(1, pages.size.coerceAtLeast(1))
+    val progress = if (pages.isEmpty()) 0f else currentPage.toFloat() / pages.size.toFloat()
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(readerBackground)
+            .pointerInput(chapterSummary.id, pages.size) {
+                detectTapGestures { offset ->
+                    val width = size.width.toFloat().coerceAtLeast(1f)
+                    val height = size.height.toFloat().coerceAtLeast(1f)
+                    val inCenter = offset.x in width / 3f..width * 2f / 3f &&
+                        offset.y in height / 3f..height * 2f / 3f
+                    if (inCenter || pages.isEmpty()) {
+                        controlsVisible = !controlsVisible
+                    } else {
+                        val delta = if (offset.y < height / 2f) -1 else 1
+                        val target = (listState.firstVisibleItemIndex + delta).coerceIn(0, pages.lastIndex)
+                        scope.launch { listState.animateScrollToItem(target) }
+                    }
+                }
+            },
+    ) {
+        when {
+            loading -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = Color(0xFFD8B79B))
+            }
+            error != null -> Box(modifier = Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = "这一章暂时打不开",
+                        color = Color(0xFFF3E8E0),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = error.orEmpty(),
+                        modifier = Modifier.padding(top = 8.dp),
+                        color = Color(0xFFBFAEA5),
+                        style = MaterialTheme.typography.bodyMedium,
+                        textAlign = TextAlign.Center,
+                    )
+                    TextButton(onClick = onBack, modifier = Modifier.padding(top = 14.dp)) {
+                        Text("返回详情")
+                    }
+                }
+            }
             else -> LazyColumn(
+                state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 28.dp),
             ) {
-                items(chapter?.pages.orEmpty(), key = { it.index }) { page ->
+                items(pages, key = { it.index }) { page ->
                     ReaderPageImage(
                         imageLoader = imageLoader,
                         url = page.imageUrl,
@@ -546,6 +652,124 @@ private fun ComicReaderScreen(
                 }
             }
         }
+
+        AnimatedVisibility(
+            visible = controlsVisible,
+            modifier = Modifier.align(Alignment.TopCenter),
+            enter = fadeIn() + slideInVertically { -it },
+            exit = fadeOut() + slideOutVertically { -it },
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(Color(0xF214100F), Color(0x0014100F)),
+                        ),
+                    )
+                    .statusBarsPadding()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Surface(
+                        onClick = onBack,
+                        shape = CircleShape,
+                        color = Color(0x66FFF4EA),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_nav_back),
+                            contentDescription = "返回",
+                            modifier = Modifier.padding(9.dp).size(21.dp),
+                            tint = Color(0xFFFFF3EA),
+                        )
+                    }
+                    Column(modifier = Modifier.padding(start = 12.dp).weight(1f)) {
+                        Text(
+                            text = chapterSummary.title,
+                            color = Color(0xFFFFF3EA),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = comic.title,
+                            color = Color(0xB3FFF3EA),
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Text(
+                        text = if (watermarkRemovalEnabled) "水印清理开" else "水印清理关",
+                        color = Color(0xB3FFF3EA),
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
+            }
+        }
+
+        AnimatedVisibility(
+            visible = controlsVisible && pages.isNotEmpty(),
+            modifier = Modifier.align(Alignment.BottomCenter),
+            enter = fadeIn() + slideInVertically { it },
+            exit = fadeOut() + slideOutVertically { it },
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(Color(0x0014100F), Color(0xF214100F)),
+                        ),
+                    )
+                    .navigationBarsPadding()
+                    .padding(horizontal = 18.dp, vertical = 12.dp),
+            ) {
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = chapter?.title?.ifBlank { chapterSummary.title } ?: chapterSummary.title,
+                            modifier = Modifier.weight(1f),
+                            color = Color(0xFFFFF3EA),
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = "$currentPage / ${pages.size}",
+                            color = Color(0xFFFFF3EA),
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
+                    LinearProgressIndicator(
+                        progress = { progress },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 10.dp),
+                        color = Color(0xFFD8B79B),
+                        trackColor = Color(0x33FFF3EA),
+                    )
+                    Text(
+                        text = "点按中间显示控制，点按上下两侧翻页",
+                        modifier = Modifier.padding(top = 8.dp),
+                        color = Color(0x99FFF3EA),
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                }
+            }
+        }
+    }
+}
+
+private tailrec fun Context.findActivity(): Activity? {
+    return when (this) {
+        is Activity -> this
+        is ContextWrapper -> baseContext.findActivity()
+        else -> null
     }
 }
 
@@ -557,6 +781,7 @@ private fun ReaderPageImage(
     scrambleId: Long?,
     removeWatermark: Boolean,
 ) {
+    val placeholderRatio = ReaderImageMetrics.widthHeightRatio(url) ?: 0.72f
     SubcomposeAsyncImage(
         model = AuraImageRequest(
             url = url,
@@ -577,14 +802,14 @@ private fun ReaderPageImage(
             -> Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .aspectRatio(0.72f)
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                    .aspectRatio(placeholderRatio)
+                    .background(Color(0xFF241C19)),
                 contentAlignment = Alignment.Center,
             ) {
                 if (imageState is coil.compose.AsyncImagePainter.State.Error) {
                     Text(
                         text = "这一页加载失败",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = Color(0xFFBFAEA5),
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 } else {
