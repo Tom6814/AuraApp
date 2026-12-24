@@ -16,10 +16,12 @@ import app.aura.core.domain.ProviderCapabilities
 import app.aura.core.domain.ReaderSettings
 import app.aura.core.domain.ReadingHistory
 import app.aura.core.domain.UpstreamAccountState
+import app.aura.core.provider.local.bika.BikaCatalogProvider
 import app.aura.core.provider.local.jm.JmCatalogProvider
 
 class LocalProviderFactory(
     private val jmCatalogProvider: JmCatalogProvider = JmCatalogProvider(),
+    private val bikaCatalogProvider: BikaCatalogProvider = BikaCatalogProvider(),
 ) {
     fun create(): ClientProviderBundle {
         return object : ClientProviderBundle {
@@ -37,21 +39,21 @@ class LocalProviderFactory(
         override suspend fun search(source: ContentSource, query: String, page: Int): PagedResult<ComicSummary> {
             return when (source) {
                 ContentSource.Jm -> jmCatalogProvider.search(query, page)
-                ContentSource.Bika -> notImplemented("local Bika search")
+                ContentSource.Bika -> bikaCatalogProvider.search(query, page)
             }
         }
 
         override suspend fun comic(source: ContentSource, id: String): ComicDetail {
             return when (source) {
                 ContentSource.Jm -> jmCatalogProvider.comic(id)
-                ContentSource.Bika -> notImplemented("local Bika comic detail")
+                ContentSource.Bika -> bikaCatalogProvider.comic(id)
             }
         }
 
         override suspend fun chapter(source: ContentSource, id: String): ChapterDetail {
             return when (source) {
                 ContentSource.Jm -> jmCatalogProvider.chapter(id)
-                ContentSource.Bika -> notImplemented("local Bika chapter")
+                ContentSource.Bika -> bikaCatalogProvider.chapter(id)
             }
         }
     }

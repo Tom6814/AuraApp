@@ -19,15 +19,4 @@ class AuraProviderFactoryTest {
         assertEquals(ProviderCapabilities.Aura, bundle.catalog.capabilities())
     }
 
-    @Test
-    fun auraCatalogDelegatesToSharedLocalDataPlane() = runBlocking {
-        val bundle = AuraProviderFactory("https://aura.example").create()
-
-        try {
-            bundle.catalog.search(app.aura.core.domain.ContentSource.Bika, "test", 1)
-            fail("catalog search should still be an unimplemented data-plane call")
-        } catch (error: UnsupportedOperationException) {
-            assertTrue(error.message.orEmpty().contains("local Bika search"))
-        }
-    }
 }
