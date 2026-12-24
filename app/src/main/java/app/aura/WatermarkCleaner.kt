@@ -4,9 +4,42 @@ import android.content.Context
 import android.graphics.Bitmap
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.atomic.AtomicLong
 import java.util.zip.ZipInputStream
 import kotlin.math.max
 import kotlin.math.roundToInt
+
+object WatermarkPluginMetrics {
+    private val processedCount = AtomicLong(0)
+    private val skippedCount = AtomicLong(0)
+
+    @Volatile
+    var lastDetectionScore: Double? = null
+        private set
+
+    @Volatile
+    var lastEventAtEpochMillis: Long? = null
+        private set
+
+    fun recordProcessed(score: Double) {
+        processedCount.incrementAndGet()
+        record(score)
+    }
+
+    fun recordSkipped(score: Double) {
+        skippedCount.incrementAndGet()
+        record(score)
+    }
+
+    fun snapshot(): Triple<Long, Long, Double?> {
+        return Triple(processedCount.get(), skippedCount.get(), lastDetectionScore)
+    }
+
+    private fun record(score: Double) {
+        lastDetectionScore = score
+        lastEventAtEpochMillis = System.currentTimeMillis()
+    }
+}
 
 object WatermarkCleaner {
     private const val TEMPLATE_WIDTH = 230
@@ -33,6 +66,7 @@ object WatermarkCleaner {
         output.getPixels(roi, 0, roiWidth, 0, output.height - roiHeight, roiWidth, roiHeight)
         val detectionScore = watermarkCorrelation(roi, template)
         if (detectionScore < DETECTION_THRESHOLD) {
+            WatermarkPluginMetrics.recordSkipped(detectionScore)
             return source
         }
         for (index in roi.indices) {
@@ -50,6 +84,7 @@ object WatermarkCleaner {
             roi[index] = (a shl 24) or (r shl 16) or (g shl 8) or b
         }
         output.setPixels(roi, 0, roiWidth, 0, output.height - roiHeight, roiWidth, roiHeight)
+        WatermarkPluginMetrics.recordProcessed(detectionScore)
         return output
     }
 

@@ -778,11 +778,12 @@ private fun HomeScreen(
                     body = "App 本地下载和服务器代下载会分开展示，避免任务语义混在一起。",
                     bullets = listOf("本地下载优先控制内存与电量", "服务器任务支持轮询与断点续传", "完成后可导出 ZIP / CBZ / EPUB"),
                 )
-                HomeTab.Plugins -> FeaturePlaceholderScreen(
-                    iconRes = HomeTab.Plugins.iconRes,
-                    title = "插件",
-                    body = "这里会是小白友好的插件列表：先管总开关，点进去再看权限和日志。",
-                    bullets = listOf("JS / WASM 脚本插件", "高风险权限逐项授权", "第三方原生二进制默认禁止执行"),
+                HomeTab.Plugins -> PluginScreen(
+                    watermarkRemovalEnabled = watermarkRemovalEnabled,
+                    onWatermarkRemovalChanged = onWatermarkRemovalChanged,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 24.dp),
                 )
                 HomeTab.Settings -> SettingsScreen(
                     mode = mode,
