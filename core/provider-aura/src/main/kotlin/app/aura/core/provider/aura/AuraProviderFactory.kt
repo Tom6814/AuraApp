@@ -53,8 +53,8 @@ class AuraProviderFactory(
             override val mode: ClientMode = ClientMode.Aura
             override val catalog: CatalogProvider = AuraCatalogProvider(dataPlane.catalog)
             override val novel: NovelProvider = dataPlane.novel
-            override val account: AccountProvider = AuraAccountProvider()
-            override val library: LibraryProvider = AuraLibraryProvider()
+            override val account: AccountProvider = AuraAccountProvider(dataPlane.account)
+            override val library: LibraryProvider = AuraLibraryProvider(dataPlane.library)
             override val aura: AuraControlPlane = NetworkAuraControlPlane()
         }
     }
@@ -86,7 +86,9 @@ class AuraProviderFactory(
         }
     }
 
-    private inner class AuraAccountProvider : AccountProvider {
+    private inner class AuraAccountProvider(
+        private val local: AccountProvider,
+    ) : AccountProvider {
         override suspend fun state(source: ContentSource): UpstreamAccountState {
             return apiClient.upstreamAccounts().firstOrNull { it.source == source }
                 ?: UpstreamAccountState(source = source, state = UpstreamLinkState.Unlinked)
@@ -100,42 +102,66 @@ class AuraProviderFactory(
             apiClient.deleteUpstreamAccount(source)
         }
 
+        // 服务端暂无上游互动代理接口；直连上游数据面执行。
+        // Aura 登录成功后客户端会用同一组 JM 凭据在本地直连登录，因此通常可用。
         override suspend fun favorites(source: ContentSource, page: Int): PagedResult<ComicSummary> {
-            notImplemented("server-proxied upstream favorites")
+            return local.favorites(source, page)
         }
 
         override suspend fun setFavorite(source: ContentSource, id: String, favorite: Boolean) {
-            notImplemented("server-proxied upstream favorite write")
+            local.setFavorite(source, id, favorite)
         }
 
         override suspend fun postComment(source: ContentSource, id: String, content: String, replyTo: String?) {
-            notImplemented("server-proxied upstream comment write")
+            local.postComment(source, id, content, replyTo)
         }
 
         override suspend fun checkin(source: ContentSource): CheckinResult {
-            notImplemented("server-proxied upstream check-in")
+            return local.checkin(source)
         }
     }
 
-    private inner class AuraLibraryProvider : LibraryProvider {
-        override suspend fun history(): List<ReadingHistory> = apiClient.historySince(0)
+    private inner class AuraLibraryProvider(
+        private val local: LibraryProvider,
+    ) : LibraryProvider {
+        override suspend fun history(): List<ReadingHistory> {
+            val localHistory = runCatching { local.history() }.getOrDefault(emptyList())
+            val remote = runCatching { apiClient.historySince(0) }.getOrNull() ?: return localHistory
+            val localByComic = localHistory.associateBy { "${it.source.name}:${it.comicId}" }
+            remote.forEach { item ->
+                val key = "${item.source.name}:${item.comicId}"
+                val localItem = localByComic[key]
+                if (localItem == null || item.updatedAtEpochMillis > localItem.updatedAtEpochMillis) {
+                    runCatching { local.saveHistory(item) }
+                }
+            }
+            return (localHistory + remote)
+                .groupBy { "${it.source.name}:${it.comicId}" }
+                .mapNotNull { (_, entries) -> entries.maxByOrNull { it.updatedAtEpochMillis } }
+                .sortedByDescending { it.updatedAtEpochMillis }
+        }
 
         override suspend fun saveHistory(entry: ReadingHistory) {
-            apiClient.pushHistory(
-                listOf(
-                    HistorySyncItem(
-                        clientMutationId = "manual-${entry.source.name.lowercase()}-${entry.comicId}-${entry.updatedAtEpochMillis}",
-                        source = entry.source,
-                        comicId = entry.comicId,
-                        chapterId = entry.chapterId,
-                        pageIndex = entry.pageIndex,
-                        progress = entry.progress,
-                        updatedAtEpochMillis = entry.updatedAtEpochMillis,
-                        comicTitle = entry.comicTitle,
-                        chapterTitle = entry.chapterTitle,
+            runCatching { local.saveHistory(entry) }
+            try {
+                apiClient.pushHistory(
+                    listOf(
+                        HistorySyncItem(
+                            clientMutationId = "manual-${entry.source.name.lowercase()}-${entry.comicId}-${entry.updatedAtEpochMillis}",
+                            source = entry.source,
+                            comicId = entry.comicId,
+                            chapterId = entry.chapterId,
+                            pageIndex = entry.pageIndex,
+                            progress = entry.progress,
+                            updatedAtEpochMillis = entry.updatedAtEpochMillis,
+                            comicTitle = entry.comicTitle,
+                            chapterTitle = entry.chapterTitle,
+                        ),
                     ),
-                ),
-            )
+                )
+            } catch (_: Exception) {
+                // 本地已保存，服务端推送失败时下次同步再补
+            }
         }
 
         override suspend fun readerSettings(): ReaderSettings = apiClient.readerSettings()

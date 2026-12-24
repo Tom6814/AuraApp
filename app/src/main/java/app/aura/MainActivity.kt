@@ -60,6 +60,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.res.painterResource
 import app.aura.core.domain.ClientMode
+import app.aura.core.domain.ContentSource
 import app.aura.core.domain.Credentials
 import app.aura.core.domain.DeviceInfo
 import app.aura.core.domain.ClientProviderBundle
@@ -277,6 +278,9 @@ fun AuraRoot(
                 mode == ClientMode.Aura && auraLoginState != AuraLoginState.Ready -> AuraLoginScreen(
                     providers = providers,
                     device = deviceInfo,
+                    bindLocalUpstream = { credentials ->
+                        localFactory.create().account.bind(ContentSource.Jm, credentials)
+                    },
                     onLoggedIn = { auraLoginState = AuraLoginState.Ready },
                     onUseLocalMode = {
                         selectedMode = ClientMode.Local
@@ -629,6 +633,7 @@ private fun AuraLoginLoadingScreen() {
 private fun AuraLoginScreen(
     providers: ClientProviderBundle,
     device: DeviceInfo,
+    bindLocalUpstream: suspend (Credentials) -> Unit,
     onLoggedIn: () -> Unit,
     onUseLocalMode: () -> Unit,
 ) {
@@ -708,7 +713,12 @@ private fun AuraLoginScreen(
                             try {
                                 val aura = providers.aura
                                     ?: throw IllegalStateException("当前模式没有 Aura 控制面")
-                                aura.login(Credentials(username.trim(), password), device)
+                                val credentials = Credentials(username.trim(), password)
+                                aura.login(credentials, device)
+                                // 用同一组 JM 凭据在本地直连登录，让收藏/评论等上游互动立即可用
+                                launch {
+                                    runCatching { bindLocalUpstream(credentials) }
+                                }
                                 onLoggedIn()
                             } catch (error: AuraApiException) {
                                 errorMessage = error.message ?: "Aura 登录失败"
@@ -841,11 +851,14 @@ private fun HomeScreen(
                         selectedTab = HomeTab.Browse
                     },
                 )
-                HomeTab.Downloads -> FeaturePlaceholderScreen(
-                    iconRes = HomeTab.Downloads.iconRes,
-                    title = "下载",
-                    body = "App 本地下载和服务器代下载会分开展示，避免任务语义混在一起。",
-                    bullets = listOf("本地下载优先控制内存与电量", "服务器任务支持轮询与断点续传", "完成后可导出 ZIP / CBZ / EPUB"),
+                HomeTab.Downloads -> DownloadsScreen(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 24.dp),
+                    onOpenChapter = { comic, chapter ->
+                        catalogOpenRequest = CatalogOpenRequest.Resume(comic, chapter, 0)
+                        selectedTab = HomeTab.Browse
+                    },
                 )
                 HomeTab.Plugins -> PluginScreen(
                     watermarkRemovalEnabled = watermarkRemovalEnabled,

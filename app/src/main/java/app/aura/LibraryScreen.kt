@@ -188,7 +188,7 @@ private fun LibraryHistoryCard(
             ) {
                 if (!item.coverUrl.isNullOrBlank()) {
                     AsyncImage(
-                        model = item.coverUrl,
+                        model = coverImageRequest(item.coverUrl),
                         imageLoader = imageLoader,
                         contentDescription = null,
                         modifier = Modifier.fillMaxSize(),
@@ -267,7 +267,7 @@ private fun FavoriteComicCard(
             ) {
                 if (!comic.coverUrl.isNullOrBlank()) {
                     AsyncImage(
-                        model = comic.coverUrl,
+                        model = coverImageRequest(comic.coverUrl),
                         imageLoader = imageLoader,
                         contentDescription = null,
                         modifier = Modifier.fillMaxSize(),

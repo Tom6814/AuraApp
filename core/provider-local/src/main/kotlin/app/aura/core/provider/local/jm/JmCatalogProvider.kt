@@ -125,7 +125,7 @@ class JmCatalogProvider(
             cookies,
         )
         val items = root.listContent().mapNotNull(::comicSummary)
-        val pages = root.intValue("pages") ?: 1
+        val pages = root.intValue("pages") ?: root.intValue("page_count") ?: 1
         return PagedResult(items = items, page = page, hasMore = page < pages)
     }
 

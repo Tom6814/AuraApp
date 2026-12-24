@@ -677,7 +677,7 @@ private fun ComicResultCard(
             ) {
                 if (!comic.coverUrl.isNullOrBlank()) {
                     AsyncImage(
-                        model = comic.coverUrl,
+                        model = coverImageRequest(comic.coverUrl),
                         imageLoader = imageLoader,
                         contentDescription = comic.title,
                         modifier = Modifier.fillMaxSize(),
@@ -730,7 +730,7 @@ private fun NovelResultCard(
             ) {
                 if (!novel.coverUrl.isNullOrBlank()) {
                     AsyncImage(
-                        model = novel.coverUrl,
+                        model = coverImageRequest(novel.coverUrl),
                         imageLoader = imageLoader,
                         contentDescription = novel.title,
                         modifier = Modifier.fillMaxSize(),
@@ -816,7 +816,7 @@ private fun NovelDetailScreen(
                         ) {
                             if (!novel.coverUrl.isNullOrBlank()) {
                                 AsyncImage(
-                                    model = novel.coverUrl,
+                                    model = coverImageRequest(novel.coverUrl),
                                     imageLoader = imageLoader,
                                     contentDescription = novel.title,
                                     modifier = Modifier.fillMaxSize(),
@@ -1259,7 +1259,7 @@ private fun ComicDetailScreen(
                         ) {
                             if (!comic.coverUrl.isNullOrBlank()) {
                                 AsyncImage(
-                                    model = comic.coverUrl,
+                                    model = coverImageRequest(comic.coverUrl),
                                     imageLoader = imageLoader,
                                     contentDescription = comic.title,
                                     modifier = Modifier.fillMaxSize(),
@@ -1387,8 +1387,37 @@ private fun ComicDetailScreen(
                                     modifier = Modifier.weight(1f),
                                     style = MaterialTheme.typography.bodyLarge,
                                 )
+                                val downloadEntry = AndroidDownloadStore.entryFor(comic.source, comic.id, chapter.id)
+                                when {
+                                    downloadEntry?.done == true -> Text(
+                                        text = "已下载",
+                                        color = MaterialTheme.colorScheme.primary,
+                                        style = MaterialTheme.typography.labelMedium,
+                                    )
+                                    downloadEntry?.downloading == true -> Text(
+                                        text = "${(downloadEntry.progress * 100).toInt()}%",
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        style = MaterialTheme.typography.labelMedium,
+                                    )
+                                    else -> Text(
+                                        text = "下载",
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .pointerInput(chapter.id) {
+                                                detectTapGestures {
+                                                    AndroidDownloadStore.enqueue(comic, chapter) {
+                                                        providers.catalog.chapter(comic.source, chapter.id)
+                                                    }
+                                                }
+                                            }
+                                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        style = MaterialTheme.typography.labelMedium,
+                                    )
+                                }
                                 Text(
                                     text = "阅读",
+                                    modifier = Modifier.padding(start = 12.dp),
                                     color = MaterialTheme.colorScheme.primary,
                                     style = MaterialTheme.typography.labelLarge,
                                 )
@@ -1621,6 +1650,12 @@ private fun ComicReaderScreen(
     LaunchedEffect(chapterSummary.id) {
         loading = true
         error = null
+        val downloaded = AndroidDownloadStore.downloadedChapterDetail(comic.source, comic.id, chapterSummary.id)
+        if (downloaded != null) {
+            chapter = downloaded
+            loading = false
+            return@LaunchedEffect
+        }
         try {
             chapter = providers.catalog.chapter(comic.source, chapterSummary.id)
         } catch (exception: Exception) {
@@ -1760,6 +1795,12 @@ private fun ComicReaderScreen(
                         photoId = page.photoId,
                         scrambleId = page.scrambleId,
                         removeWatermark = watermarkRemovalEnabled,
+                        localPath = AndroidDownloadStore.pageFile(
+                            comic.source,
+                            comic.id,
+                            chapterSummary.id,
+                            page.index,
+                        )?.absolutePath,
                     )
                 }
             }
@@ -1892,6 +1933,7 @@ private fun ReaderPageImage(
     photoId: String?,
     scrambleId: Long?,
     removeWatermark: Boolean,
+    localPath: String? = null,
 ) {
     val placeholderRatio = ReaderImageMetrics.widthHeightRatio(url) ?: 0.72f
     SubcomposeAsyncImage(
@@ -1900,6 +1942,7 @@ private fun ReaderPageImage(
             photoId = photoId,
             scrambleId = scrambleId,
             removeWatermark = removeWatermark,
+            localPath = localPath,
         ),
         imageLoader = imageLoader,
         contentDescription = null,

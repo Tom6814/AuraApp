@@ -25,7 +25,11 @@ data class AuraImageRequest(
     val photoId: String?,
     val scrambleId: Long?,
     val removeWatermark: Boolean = false,
+    val localPath: String? = null,
 )
+
+fun coverImageRequest(url: String?): AuraImageRequest =
+    AuraImageRequest(url = url.orEmpty(), photoId = null, scrambleId = null)
 
 fun auraImageLoader(context: Context): ImageLoader {
     val client = OkHttpClient.Builder().build()
@@ -65,15 +69,20 @@ private class JmDescrambleFetcher(
     private val client: OkHttpClient,
 ) : Fetcher {
     override suspend fun fetch(): DrawableResult = withContext(Dispatchers.IO) {
-        val request = Request.Builder()
-            .url(data.url)
-            .header("User-Agent", JM_USER_AGENT)
-            .build()
-        val bytes = client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) {
-                error("图片请求失败：HTTP ${response.code}")
+        val localFile = data.localPath?.let { path -> java.io.File(path) }
+        val bytes = if (localFile != null && localFile.exists() && localFile.length() > 0) {
+            localFile.readBytes()
+        } else {
+            val request = Request.Builder()
+                .url(data.url)
+                .header("User-Agent", JM_USER_AGENT)
+                .build()
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    error("图片请求失败：HTTP ${response.code}")
+                }
+                response.body?.bytes() ?: error("图片响应为空")
             }
-            response.body?.bytes() ?: error("图片响应为空")
         }
         val decoded = decodeReaderBitmap(bytes)
             ?: error("图片格式无法解码")
@@ -187,5 +196,5 @@ private fun md5Hex(value: String): String {
     return digest.joinToString("") { byte -> "%02x".format(byte) }
 }
 
-private const val JM_USER_AGENT =
+const val JM_USER_AGENT =
     "Mozilla/5.0 (Linux; Android 9; V1938CT Build/PQ3A.190705.11211812; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/91.0.4472.114 Safari/537.36"
