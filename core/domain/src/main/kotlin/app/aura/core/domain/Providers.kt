@@ -7,6 +7,13 @@ interface CatalogProvider {
     suspend fun chapter(source: ContentSource, id: String): ChapterDetail
 }
 
+interface NovelProvider {
+    suspend fun list(source: ContentSource, page: Int): PagedResult<NovelSummary>
+    suspend fun search(source: ContentSource, query: String, page: Int): PagedResult<NovelSummary>
+    suspend fun novel(source: ContentSource, id: String): NovelDetail
+    suspend fun chapter(source: ContentSource, id: String, language: String = "tw"): NovelChapter
+}
+
 /**
  * Personalized upstream operations such as favorites, comments and check-in.
  *
@@ -36,6 +43,9 @@ interface ClientProviderBundle {
 
     /** Shared direct-upstream data plane: catalog, details, chapters and images. */
     val catalog: CatalogProvider
+
+    /** Shared direct-upstream novel data plane. Bika may legitimately be unsupported. */
+    val novel: NovelProvider
 
     /** Personalized upstream operations; implementation depends on mode. */
     val account: AccountProvider

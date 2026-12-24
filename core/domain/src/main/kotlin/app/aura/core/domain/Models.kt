@@ -39,6 +39,28 @@ data class ChapterPage(
     val scrambleId: Long? = null,
 )
 
+data class NovelSummary(
+    val id: String,
+    val source: ContentSource,
+    val title: String,
+    val coverUrl: String? = null,
+    val author: String? = null,
+    val category: String? = null,
+)
+
+data class NovelDetail(
+    val summary: NovelSummary,
+    val description: String? = null,
+    val chapters: List<ChapterSummary> = emptyList(),
+)
+
+data class NovelChapter(
+    val id: String,
+    val novelId: String?,
+    val title: String,
+    val content: String,
+)
+
 data class PagedResult<T>(
     val items: List<T>,
     val page: Int,

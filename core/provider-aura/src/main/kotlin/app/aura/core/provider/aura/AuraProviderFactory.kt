@@ -19,6 +19,7 @@ import app.aura.core.domain.DeviceInfo
 import app.aura.core.domain.HistorySyncItem
 import app.aura.core.domain.HistorySyncResult
 import app.aura.core.domain.LibraryProvider
+import app.aura.core.domain.NovelProvider
 import app.aura.core.domain.PagedResult
 import app.aura.core.domain.ProviderCapabilities
 import app.aura.core.domain.ReaderSettings
@@ -43,6 +44,7 @@ class AuraProviderFactory(
         return object : ClientProviderBundle {
             override val mode: ClientMode = ClientMode.Aura
             override val catalog: CatalogProvider = AuraCatalogProvider(dataPlane.catalog)
+            override val novel: NovelProvider = dataPlane.novel
             override val account: AccountProvider = AuraAccountProvider()
             override val library: LibraryProvider = AuraLibraryProvider()
             override val aura: AuraControlPlane = PlaceholderAuraControlPlane()

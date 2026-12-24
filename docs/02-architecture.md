@@ -44,13 +44,13 @@ AuraApp 的架构必须同时满足六个约束：
 ┌────────────────────────────────────────────────────────────┐
 │ core-domain                                                │
 │  统一实体、用例、能力模型、错误模型、分页模型、权限模型         │
-│  CatalogProvider / AccountProvider / ReaderProvider         │
+│  CatalogProvider / NovelProvider / AccountProvider          │
 │  DownloadProvider / LibraryProvider / CommunityProvider     │
 └────────────────────────────────────────────────────────────┘
               │                              │
 ┌─────────────────────────────┐  ┌────────────────────────────┐
 │ provider-aura（控制面）      │  │ provider-local（数据面）    │
-│  Aura auth/sync/community    │  │ 直连 JM/Bika 目录/阅读/下载  │
+│  Aura auth/sync/community    │  │ 直连 JM/Bika 漫画/小说/下载  │
 │  MCP/server downloads        │  │ 上游账号态、缓存、反置乱     │
 └─────────────────────────────┘  └────────────────────────────┘
               │                              │
@@ -77,6 +77,13 @@ interface CatalogProvider {
     suspend fun chapter(source: ContentSource, id: String): ChapterDetail
 }
 
+interface NovelProvider {
+    suspend fun list(source: ContentSource, page: Int): PagedResult<NovelSummary>
+    suspend fun search(source: ContentSource, query: String, page: Int): PagedResult<NovelSummary>
+    suspend fun novel(source: ContentSource, id: String): NovelDetail
+    suspend fun chapter(source: ContentSource, id: String, language: String = "tw"): NovelChapter
+}
+
 interface AccountProvider {
     suspend fun state(source: ContentSource): UpstreamAccountState
     suspend fun bind(source: ContentSource, credentials: Credentials): UpstreamAccountState
@@ -95,6 +102,7 @@ interface LibraryProvider {
 interface ClientProviderBundle {
     val mode: ClientMode
     val catalog: CatalogProvider
+    val novel: NovelProvider
     val account: AccountProvider
     val library: LibraryProvider
     val aura: AuraControlPlane? // 本地模式为 null
