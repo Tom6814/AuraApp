@@ -11,6 +11,7 @@ class AuraApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         AndroidDownloadStore.initialize(this)
+        LayoutConfig.initialize(this)
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
             runCatching {

@@ -35,6 +35,7 @@ data class ComicComment(
     val createdAt: String? = null,
     val likes: Int = 0,
     val replyCount: Int = 0,
+    val replies: List<ComicComment> = emptyList(),
 )
 
 data class ChapterSummary(

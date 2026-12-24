@@ -156,21 +156,24 @@ class JmCatalogProvider(
                 "page" to page.coerceAtLeast(1).toString(),
             ),
         )
-        val items = root.array("list").mapNotNull { element ->
-            val obj = element.asObject() ?: return@mapNotNull null
+        fun parseComment(element: JsonElement): ComicComment? {
+            val obj = element.asObject() ?: return null
             val cid = obj.string("CID")
             if (cid.isBlank()) {
-                return@mapNotNull null
+                return null
             }
-            ComicComment(
+            val replies = obj.array("replys").mapNotNull { child -> parseComment(child) }
+            return ComicComment(
                 id = cid,
                 author = obj.string("nickname").ifBlank { obj.string("username") },
                 content = obj.string("content"),
                 createdAt = obj.string("addtime").ifBlank { null },
                 likes = obj.intValue("likes") ?: 0,
-                replyCount = obj.array("replys").size,
+                replyCount = replies.size,
+                replies = replies,
             )
         }
+        val items = root.array("list").mapNotNull { element -> parseComment(element) }
         val total = root.intValue("total") ?: root.intValue("total_items") ?: 0
         return PagedResult(
             items = items,

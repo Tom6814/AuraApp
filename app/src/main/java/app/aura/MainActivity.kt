@@ -43,6 +43,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -795,10 +796,12 @@ private fun HomeScreen(
 ) {
     var selectedTab by remember { mutableStateOf(HomeTab.Browse) }
     var readerActive by remember { mutableStateOf(false) }
+    var browseDepth by remember { mutableIntStateOf(1) }
     var catalogOpenRequest by remember { mutableStateOf<CatalogOpenRequest?>(null) }
     var moreOpen by remember { mutableStateOf(false) }
     var returnToLibrary by remember { mutableStateOf(false) }
     val immersiveReader = readerActive && selectedTab == HomeTab.Browse
+    val browseSubpage = selectedTab == HomeTab.Browse && browseDepth > 1
 
     LaunchedEffect(selectedTab) {
         if (selectedTab != HomeTab.Browse) {
@@ -826,6 +829,7 @@ private fun HomeScreen(
                     openRequest = catalogOpenRequest,
                     onOpenRequestHandled = { catalogOpenRequest = null },
                     onReaderActiveChanged = { readerActive = it },
+                    onDepthChanged = { browseDepth = it },
                     onBrowseRootBack = if (returnToLibrary) {
                         {
                             returnToLibrary = false
@@ -890,7 +894,7 @@ private fun HomeScreen(
                 )
             }
         }
-        if (!immersiveReader) {
+        if (!immersiveReader && !browseSubpage) {
             NavigationBar(
                 containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
                 tonalElevation = 3.dp,
@@ -1179,7 +1183,57 @@ private fun SettingsScreen(
             providers = providers,
             modifier = Modifier.padding(top = 28.dp),
         )
+        LayoutSettingsSection(modifier = Modifier.padding(top = 28.dp))
         CrashReportSection(modifier = Modifier.padding(top = 28.dp))
+    }
+}
+
+@Composable
+private fun LayoutSettingsSection(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    Column(modifier = modifier.fillMaxWidth()) {
+        Text(
+            text = "界面布局",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "隐藏详情页简介",
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.bodyLarge,
+            )
+            Switch(
+                checked = LayoutConfig.detailHideDescription.value,
+                onCheckedChange = { LayoutConfig.setDetailHideDescription(context, it) },
+            )
+        }
+        val hiddenSections = LayoutConfig.homeHiddenSections.value
+        if (hiddenSections.isNotEmpty()) {
+            Text(
+                text = "已隐藏的首页区块：${hiddenSections.joinToString("、")}",
+                modifier = Modifier.padding(top = 10.dp),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            TextButton(onClick = {
+                hiddenSections.toList().forEach { LayoutConfig.setHomeSectionHidden(context, it, false) }
+            }) {
+                Text("全部恢复")
+            }
+        } else {
+            Text(
+                text = "长按首页区块标题可以隐藏它；隐藏后会在这里显示，可一键恢复。",
+                modifier = Modifier.padding(top = 10.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 

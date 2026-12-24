@@ -43,6 +43,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -57,10 +58,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -144,11 +150,16 @@ fun CatalogExperience(
     onOpenRequestHandled: () -> Unit = {},
     onReaderActiveChanged: (Boolean) -> Unit = {},
     onBrowseRootBack: (() -> Unit)? = null,
+    onDepthChanged: (Int) -> Unit = {},
 ) {
     val context = LocalContext.current
     val imageLoader = remember { auraImageLoader(context) }
     val stack = remember { mutableStateListOf<CatalogDestination>(CatalogDestination.Browse) }
     val browseState = remember { CatalogBrowseState() }
+
+    LaunchedEffect(stack.size) {
+        onDepthChanged(stack.size)
+    }
 
     fun navigate(target: CatalogDestination) {
         stack.add(target)
@@ -244,10 +255,14 @@ fun CatalogExperience(
             watermarkRemovalEnabled = watermarkRemovalEnabled,
             modifier = modifier,
             onBack = { navigateBack() },
+            onSwitchChapter = { target ->
+                stack[stack.lastIndex] = CatalogDestination.Reader(current.comic, target)
+            },
         )
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun CatalogBrowseScreen(
     providers: ClientProviderBundle,
@@ -336,11 +351,21 @@ private fun CatalogBrowseScreen(
                 }
             }
             state.homeSections.isNotEmpty() -> {
-                state.homeSections.forEach { section ->
+                state.homeSections
+                    .filter { section -> section.title !in LayoutConfig.homeHiddenSections.value }
+                    .forEach { section ->
                     item(span = { GridItemSpan(maxLineSpan) }, key = "home-title-${section.id}") {
+                        val layoutContext = androidx.compose.ui.platform.LocalContext.current
                         Text(
                             text = section.title,
-                            modifier = Modifier.padding(top = 8.dp),
+                            modifier = Modifier
+                                .padding(top = 8.dp)
+                                .combinedClickable(
+                                    onClick = {},
+                                    onLongClick = {
+                                        LayoutConfig.setHomeSectionHidden(layoutContext, section.title, true)
+                                    },
+                                ),
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                         )
@@ -780,6 +805,10 @@ private fun NovelDetailScreen(
     var detail by remember(novel.source, novel.id) { mutableStateOf<NovelDetail?>(null) }
     var loading by remember(novel.source, novel.id) { mutableStateOf(true) }
     var error by remember(novel.source, novel.id) { mutableStateOf<String?>(null) }
+    var exportState by remember(novel.source, novel.id) { mutableStateOf<String?>(null) }
+    var exporting by remember(novel.source, novel.id) { mutableStateOf(false) }
+    val exportScope = rememberCoroutineScope()
+    val exportContext = androidx.compose.ui.platform.LocalContext.current
 
     LaunchedEffect(novel.source, novel.id) {
         loading = true
@@ -856,12 +885,68 @@ private fun NovelDetailScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    Text(
-                        text = "章节",
-                        modifier = Modifier.padding(top = 24.dp),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 24.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "章节",
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        if (exporting) {
+                            Text(
+                                text = "导出中…",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                        } else {
+                            TextButton(
+                                onClick = {
+                                    val chaptersToExport = loaded?.chapters.orEmpty()
+                                    if (chaptersToExport.isEmpty()) return@TextButton
+                                    exportScope.launch {
+                                        exporting = true
+                                        exportState = null
+                                        try {
+                                            val builder = StringBuilder()
+                                            builder.append(loaded?.summary?.title?.ifBlank { novel.title } ?: novel.title).append("\n\n")
+                                            chaptersToExport.forEach { chapter ->
+                                                val content = providers.novel.chapter(novel.source, chapter.id)
+                                                builder.append("\n\n==== ").append(chapter.title).append(" ====\n\n")
+                                                builder.append(cleanNovelText(content.content))
+                                            }
+                                            val safeName = (loaded?.summary?.title ?: novel.title)
+                                                .replace(Regex("[\\\\/:*?\"<>|]"), "_")
+                                                .take(48)
+                                            val dir = exportContext.getExternalFilesDir(android.os.Environment.DIRECTORY_DOCUMENTS)
+                                                ?: exportContext.filesDir
+                                            val file = java.io.File(dir, "$safeName.txt")
+                                            file.writeText(builder.toString())
+                                            exportState = "已导出：${file.absolutePath}"
+                                        } catch (exception: Exception) {
+                                            exportState = "导出失败：${exception.message ?: "未知错误"}"
+                                        } finally {
+                                            exporting = false
+                                        }
+                                    }
+                                },
+                            ) {
+                                Text("导出 TXT")
+                            }
+                        }
+                    }
+                    exportState?.let { message ->
+                        Text(
+                            text = message,
+                            modifier = Modifier.padding(top = 6.dp),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (message.startsWith("已导出")) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                        )
+                    }
                     val chapters = loaded?.chapters.orEmpty()
                     if (chapters.isEmpty()) {
                         Text(
@@ -1295,7 +1380,7 @@ private fun ComicDetailScreen(
                         }
                     }
                     val description = loaded?.description
-                    if (!description.isNullOrBlank()) {
+                    if (!description.isNullOrBlank() && !LayoutConfig.detailHideDescription.value) {
                         Text(
                             text = description,
                             modifier = Modifier.padding(top = 18.dp),
@@ -1583,6 +1668,27 @@ private fun ComicDetailScreen(
                                             }
                                         }
                                     }
+                                    if (comment.replies.isNotEmpty()) {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(top = 8.dp)
+                                                .background(
+                                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                                    RoundedCornerShape(12.dp),
+                                                )
+                                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                        ) {
+                                            comment.replies.forEach { reply ->
+                                                Text(
+                                                    text = "${reply.author}：${cleanCommentText(reply.content)}",
+                                                    modifier = Modifier.padding(top = 4.dp),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1625,6 +1731,7 @@ private fun ComicDetailScreen(
     }
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun ComicReaderScreen(
     providers: ClientProviderBundle,
@@ -1635,6 +1742,7 @@ private fun ComicReaderScreen(
     watermarkRemovalEnabled: Boolean,
     modifier: Modifier,
     onBack: () -> Unit,
+    onSwitchChapter: (ChapterSummary) -> Unit,
 ) {
     var chapter by remember(chapterSummary.id) { mutableStateOf<ChapterDetail?>(null) }
     var loading by remember(chapterSummary.id) { mutableStateOf(true) }
@@ -1646,6 +1754,13 @@ private fun ComicReaderScreen(
     val scope = rememberCoroutineScope()
     val view = LocalView.current
     val context = LocalContext.current
+    var allChapters by remember(comic.source, comic.id) { mutableStateOf<List<ChapterSummary>>(emptyList()) }
+    var chapterPickerOpen by remember { mutableStateOf(false) }
+
+    LaunchedEffect(comic.source, comic.id) {
+        runCatching { providers.catalog.comic(comic.source, comic.id) }
+            .onSuccess { allChapters = it.chapters }
+    }
 
     LaunchedEffect(chapterSummary.id) {
         loading = true
@@ -1736,23 +1851,39 @@ private fun ComicReaderScreen(
         }
     }
 
+    LaunchedEffect(currentPage, chapter?.id) {
+        if (chapter != null && pages.isNotEmpty()) {
+            val prefetchFrom = currentPage.coerceAtLeast(0)
+            pages.drop(prefetchFrom).take(3).forEach { page ->
+                imageLoader.enqueue(
+                    ImageRequest.Builder(context)
+                        .data(
+                            AuraImageRequest(
+                                url = page.imageUrl,
+                                photoId = page.photoId,
+                                scrambleId = page.scrambleId,
+                                removeWatermark = watermarkRemovalEnabled,
+                                localPath = AndroidDownloadStore.pageFile(
+                                    comic.source,
+                                    comic.id,
+                                    chapterSummary.id,
+                                    page.index,
+                                )?.absolutePath,
+                            ),
+                        )
+                        .build(),
+                )
+            }
+        }
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(readerBackground)
             .pointerInput(chapterSummary.id, pages.size) {
-                detectTapGestures { offset ->
-                    val width = size.width.toFloat().coerceAtLeast(1f)
-                    val height = size.height.toFloat().coerceAtLeast(1f)
-                    val inCenter = offset.x in width / 3f..width * 2f / 3f &&
-                        offset.y in height / 3f..height * 2f / 3f
-                    if (inCenter || pages.isEmpty()) {
-                        controlsVisible = !controlsVisible
-                    } else {
-                        val delta = if (offset.y < height / 2f) -1 else 1
-                        val target = (listState.firstVisibleItemIndex + delta).coerceIn(0, pages.lastIndex)
-                        scope.launch { listState.animateScrollToItem(target) }
-                    }
+                detectTapGestures {
+                    controlsVisible = !controlsVisible
                 }
             },
     ) {
@@ -1853,11 +1984,13 @@ private fun ComicReaderScreen(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    Text(
-                        text = if (watermarkRemovalEnabled) "水印清理开" else "水印清理关",
-                        color = Color(0xB3FFF3EA),
-                        style = MaterialTheme.typography.labelMedium,
-                    )
+                    if (pages.isNotEmpty()) {
+                        Text(
+                            text = "$currentPage / ${pages.size}",
+                            color = Color(0xB3FFF3EA),
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
                 }
             }
         }
@@ -1879,39 +2012,93 @@ private fun ComicReaderScreen(
                     .navigationBarsPadding()
                     .padding(horizontal = 18.dp, vertical = 12.dp),
             ) {
-                Column {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
+                val currentIndex = allChapters.indexOfFirst { it.id == chapterSummary.id }
+                val previousChapter = allChapters.getOrNull(currentIndex - 1)
+                val nextChapter = allChapters.getOrNull(currentIndex + 1)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Surface(
+                        onClick = { previousChapter?.let(onSwitchChapter) },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (previousChapter != null) Color(0x33FFF4EA) else Color(0x14FFF4EA),
+                    ) {
+                        Text(
+                            text = "上一话",
+                            modifier = Modifier.padding(vertical = 11.dp),
+                            color = if (previousChapter != null) Color(0xFFFFF3EA) else Color(0x66FFF3EA),
+                            style = MaterialTheme.typography.labelLarge,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                    Surface(
+                        onClick = { chapterPickerOpen = true },
+                        modifier = Modifier
+                            .weight(1.4f)
+                            .padding(horizontal = 10.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        color = Color(0x59FFF4EA),
                     ) {
                         Text(
                             text = chapter?.title?.ifBlank { chapterSummary.title } ?: chapterSummary.title,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.padding(vertical = 11.dp, horizontal = 8.dp),
                             color = Color(0xFFFFF3EA),
                             style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = "$currentPage / ${pages.size}",
-                            color = Color(0xFFFFF3EA),
-                            style = MaterialTheme.typography.labelLarge,
+                            textAlign = TextAlign.Center,
                         )
                     }
-                    LinearProgressIndicator(
-                        progress = { progress },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 10.dp),
-                        color = Color(0xFFD8B79B),
-                        trackColor = Color(0x33FFF3EA),
-                    )
-                    Text(
-                        text = "点按中间显示控制，点按上下两侧翻页",
-                        modifier = Modifier.padding(top = 8.dp),
-                        color = Color(0x99FFF3EA),
-                        style = MaterialTheme.typography.labelSmall,
-                    )
+                    Surface(
+                        onClick = { nextChapter?.let(onSwitchChapter) },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (nextChapter != null) Color(0x33FFF4EA) else Color(0x14FFF4EA),
+                    ) {
+                        Text(
+                            text = "下一话",
+                            modifier = Modifier.padding(vertical = 11.dp),
+                            color = if (nextChapter != null) Color(0xFFFFF3EA) else Color(0x66FFF3EA),
+                            style = MaterialTheme.typography.labelLarge,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                }
+            }
+        }
+        if (chapterPickerOpen) {
+            ModalBottomSheet(onDismissRequest = { chapterPickerOpen = false }) {
+                Text(
+                    text = "选择章节",
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+                LazyColumn(modifier = Modifier.padding(bottom = 28.dp)) {
+                    items(allChapters.size, key = { position -> allChapters[position].id }) { position ->
+                        val item = allChapters[position]
+                        val isCurrent = item.id == chapterSummary.id
+                        Surface(
+                            onClick = {
+                                chapterPickerOpen = false
+                                if (!isCurrent) onSwitchChapter(item)
+                            },
+                            color = if (isCurrent) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                        ) {
+                            Text(
+                                text = item.title,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp, vertical = 13.dp),
+                                color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = if (isCurrent) FontWeight.Bold else null,
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1971,7 +2158,57 @@ private fun ReaderPageImage(
                     CircularProgressIndicator()
                 }
             }
-            is coil.compose.AsyncImagePainter.State.Success -> SubcomposeAsyncImageContent()
+            is coil.compose.AsyncImagePainter.State.Success -> {
+                var scale by remember { mutableStateOf(1f) }
+                var offset by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clipToBounds()
+                        .pointerInput(url) {
+                            detectTapGestures(
+                                onDoubleTap = { tap ->
+                                    if (scale > 1f) {
+                                        scale = 1f
+                                        offset = androidx.compose.ui.geometry.Offset.Zero
+                                    } else {
+                                        scale = 2.5f
+                                        val centerX = size.width / 2f
+                                        val centerY = size.height / 2f
+                                        offset = androidx.compose.ui.geometry.Offset(
+                                            (centerX - tap.x) * (scale - 1f),
+                                            (centerY - tap.y) * (scale - 1f),
+                                        )
+                                    }
+                                },
+                            )
+                        }
+                        .pointerInput(url) {
+                            detectTransformGestures { _, pan, zoom, _ ->
+                                val next = (scale * zoom).coerceIn(1f, 5f)
+                                scale = next
+                                offset = if (next > 1f) {
+                                    val maxX = size.width * (next - 1f) / 2f
+                                    val maxY = size.height * (next - 1f) / 2f
+                                    androidx.compose.ui.geometry.Offset(
+                                        (offset.x + pan.x).coerceIn(-maxX, maxX),
+                                        (offset.y + pan.y).coerceIn(-maxY, maxY),
+                                    )
+                                } else {
+                                    androidx.compose.ui.geometry.Offset.Zero
+                                }
+                            }
+                        }
+                        .graphicsLayer {
+                            scaleX = scale
+                            scaleY = scale
+                            translationX = offset.x
+                            translationY = offset.y
+                        },
+                ) {
+                    this@SubcomposeAsyncImage.SubcomposeAsyncImageContent()
+                }
+            }
         }
     }
 }
