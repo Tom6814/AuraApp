@@ -1,0 +1,246 @@
+# 02. 总体架构草案
+
+## 1. 架构目标
+
+AuraApp 的架构必须同时满足六个约束：
+
+1. Aura 模式与本地模式共享大部分 UI 和业务逻辑。
+2. 本地模式能直连 JM/Bika，而不依赖 JM-Aura 服务端。
+3. Android 优先，但核心边界能迁移到 Compose Multiplatform。
+4. 低端设备低内存、低电量、低启动成本。
+5. 插件系统未来能影响数据源、布局和功能，而不是事后硬改。
+6. AI 看板娘能通过统一工具层调用能力，而不是直接散落调用 UI 或网络代码。
+
+## 2. 推荐技术栈
+
+| 层 | 推荐技术 | 说明 |
+|---|---|---|
+| UI | Jetpack Compose / Compose Multiplatform + Material 3 | Android 先行，平板/桌面预留 |
+| 异步 | Kotlin Coroutines + Flow | 与 Compose/KMP 匹配 |
+| 网络 | Ktor Client 或 OkHttp/Retrofit（Android 层） | 需评估 KMP 与底层控制能力；上游协议集中在 provider |
+| 序列化 | kotlinx.serialization | KMP 友好 |
+| 本地数据库 | Room（Android 先行）/ SQLDelight（若 KMP 共享优先） | 需在技术验证阶段拍板 |
+| 设置存储 | DataStore / multiplatform-settings | 按平台抽象 |
+| 图片 | Coil + 自定义 decoder/transformation | 阅读器关键路径 |
+| 后台任务 | WorkManager（Android） | 下载、同步、清理 |
+| Rust 绑定 | UniFFI / Gobley 或同类 Gradle 插件 | Kotlin 调 Rust |
+| Rust 核心 | reqwest/rustls、image、zip、tokio 或可拆分同步核心 | 只放边界清晰的热点能力 |
+| 安全存储 | Android Keystore + AES-GCM + DataStore/文件 | 不用明文存账号和 API Key |
+
+## 3. 分层架构
+
+```text
+┌────────────────────────────────────────────────────────────┐
+│ apps/android ( future: apps/desktop, apps/ios )             │
+│  Compose UI、导航、系统能力、通知、分享、后台任务、应用锁      │
+└────────────────────────────────────────────────────────────┘
+                            │
+┌────────────────────────────────────────────────────────────┐
+│ feature modules                                            │
+│  catalog / detail / reader / downloads / library / community│
+│  settings / ai / mascot / plugins                           │
+└────────────────────────────────────────────────────────────┘
+                            │
+┌────────────────────────────────────────────────────────────┐
+│ core-domain                                                │
+│  统一实体、用例、能力模型、错误模型、分页模型、权限模型         │
+│  CatalogProvider / AccountProvider / ReaderProvider         │
+│  DownloadProvider / LibraryProvider / CommunityProvider     │
+└────────────────────────────────────────────────────────────┘
+              │                              │
+┌─────────────────────────────┐  ┌────────────────────────────┐
+│ provider-aura               │  │ provider-local             │
+│  JM-Aura REST/MCP/同步       │  │ 直连 JM/Bika 协议、账号态     │
+└─────────────────────────────┘  └────────────────────────────┘
+              │                              │
+┌────────────────────────────────────────────────────────────┐
+│ core-data / core-storage                                   │
+│  缓存、历史、书架、下载索引、阅读设置、插件状态、AI 会话        │
+└────────────────────────────────────────────────────────────┘
+                            │
+┌────────────────────────────────────────────────────────────┐
+│ rust-core                                                  │
+│  图片反置乱/转码、CBZ/ZIP、下载流水线、协议热点、加密/签名     │
+└────────────────────────────────────────────────────────────┘
+```
+
+## 4. 统一 Provider 模型
+
+UI 和功能层不直接关心当前是 Aura 模式还是本地模式，只依赖统一接口：
+
+```kotlin
+interface CatalogProvider {
+    suspend fun capabilities(): SourceCapabilities
+    suspend fun search(query: String, page: Int): PagedResult<ComicSummary>
+    suspend fun comic(id: String): ComicDetail
+    suspend fun chapter(id: String): ChapterDetail
+}
+
+interface AccountProvider {
+    suspend fun login(credentials: Credentials): AccountSession
+    suspend fun favorites(page: Int): PagedResult<ComicSummary>
+    suspend fun setFavorite(id: String, favorite: Boolean)
+    suspend fun checkin(): CheckinResult
+}
+
+interface LibraryProvider {
+    suspend fun history(): List<ReadingHistory>
+    suspend fun saveHistory(entry: ReadingHistory)
+    suspend fun readerSettings(): ReaderSettings
+    suspend fun saveReaderSettings(settings: ReaderSettings)
+}
+```
+
+每个接口返回能力标记，UI 根据能力显示/隐藏入口。例如：
+
+```kotlin
+data class ProviderCapabilities(
+    val community: Boolean,
+    val polls: Boolean,
+    val novels: Boolean,
+    val comments: Boolean,
+    val favoriteFolders: Boolean,
+    val serverDownloads: Boolean,
+    val sync: Boolean,
+)
+```
+
+### Aura Provider
+
+- 通过 JM-Aura REST API 实现大部分功能。
+- AI 工具层可优先调用服务端 MCP 能力。
+- 阅读历史、阅读器设置和社区/投票依赖服务端。
+- 服务器 ZIP 下载任务仅在此模式存在。
+- 需要补移动端 token、manifest、任务列表、批量同步等 API，详见 [06-backend-api-needs](06-backend-api-needs.md)。
+
+### Local Provider
+
+- 直连 JM/Bika，复制 JM-Aura 服务端中的上游访问逻辑。
+- 用户直接登录 JM/Bika，凭据只保存在本机并加密。
+- 历史、设置、书架、下载默认保存在本机。
+- 不支持真正的共享社区/投票/服务端统计。
+- AI 工具层调用本地工具实现。
+
+## 5. Rust 核心的合理边界
+
+不建议把整个客户端都写进 Rust，也不建议所有网络/状态都跨 FFI。推荐边界：
+
+### 适合放入 Rust 的部分
+
+- JM 图片反置乱与裁剪重组；
+- 图片转码、缩放、格式识别；
+- CBZ/ZIP/EPUB/TXT 生成与读取；
+- 下载流水线的磁盘写入、校验、断点状态；
+- JM/Bika 协议中的签名、AES、动态域名解析等热点逻辑；
+- 大文件处理与内存敏感路径。
+
+### 不建议第一版放入 Rust 的部分
+
+- Compose/UI 状态；
+- Android 通知、权限、WorkManager；
+- AI 对话编排；
+- 插件宿主；
+- 高频增删改的小型业务对象；
+- 需要平台能力的密钥/Keystore 操作。
+
+### 可复用的 JM-Aura 服务端经验
+
+JM-Aura 当前 Rust 后端已经有以下成熟实现，可作为 AuraApp 的协议参考和部分逻辑迁移来源：
+
+- JM token、AES 解密、动态域名服务、域名测速/故障切换；
+- 哔咔签名、认证、API 基础请求；
+- JM 图片反置乱算法、缩略图、JPEG/PNG 转码；
+- 上游缓存、single-flight、SWR 思想；
+- MCP 工具清单和调用语义。
+
+但服务端实现不能直接照搬，因为手机端的生命周期、内存预算、取消语义、后台限制和存储模型完全不同。
+
+## 6. 下载架构
+
+### 本地下载流水线
+
+```text
+章节列表
+  → DownloadPlanner 计算页面任务
+  → WorkManager/前台服务调度
+  → 网络抓取（受限并发）
+  → Rust 反置乱/转码（必要时）
+  → 原子写入临时文件
+  → 完成后更新 Room/索引
+  → 可选导出 CBZ/ZIP/TXT/EPUB
+```
+
+必须具备：
+
+- 任务状态机：queued/downloading/paused/failed/completed/cancelled；
+- 断点续传或至少页面级断点；
+- 网络类型与电量约束；
+- 存储空间预算与自动清理；
+- 页面级失败重试；
+- 下载过程中不阻塞在线阅读。
+
+## 7. 阅读器性能策略
+
+低端机优先，阅读器不能简单“全部加载”。
+
+- 只保留视口附近页面的解码 Bitmap；
+- 预加载下几张，但限制并发和内存；
+- 大图按屏幕宽度 downsampling；
+- 长条图分页/切片渲染，避免单张巨型 Bitmap；
+- 阅读器不启用液态玻璃实时折射背景；
+- 设置内存预算，低端机自动降低缓存和预取；
+- 本地模式反置乱尽量零拷贝，避免 Rust/Kotlin 间重复复制大图。
+
+建议初始性能预算（待实测校准）：
+
+| 场景 | 目标 |
+|---|---|
+| 冷启动到首页 | 中端机 < 1.5s，低端机 < 2.5s |
+| 浏览页常驻内存 | 尽量 < 250MB |
+| 阅读器常驻内存 | 尽量 < 350MB，低端机更低 |
+| 图片缓存 | 可配置，默认有硬上限 |
+| 后台下载 | 不明显影响前台滚动帧率 |
+
+## 8. 模块建议
+
+```text
+AuraApp/
+├── apps/
+│   └── android/
+├── core/
+│   ├── domain/
+│   ├── data/
+│   ├── storage/
+│   ├── network/
+│   └── plugin-api/
+├── providers/
+│   ├── aura/
+│   └── local/
+├── rust/
+│   └── aura-core/
+├── features/
+│   ├── catalog/
+│   ├── detail/
+│   ├── reader/
+│   ├── downloads/
+│   ├── library/
+│   ├── community/
+│   ├── settings/
+│   ├── ai/
+│   └── mascot/
+└── plugins/
+    ├── theme-api/
+    ├── source-api/
+    └── builtin/
+```
+
+第一版可以把部分模块合在一个 Gradle module 中，但包边界和依赖方向必须按这个结构预留。
+
+## 9. 技术验证清单
+
+在正式铺开 UI 前先做 4 个 proof-of-concept：
+
+1. Rust 反置乱库能被 Android Kotlin 调用，输入输出大图不发生多次复制；
+2. 本地模式 JM/Bika 登录、搜索、详情、章节页表能跑通；
+3. Liquid Glass 在 API 24/低端设备上有明确降级路径；
+4. Compose Multiplatform 模块拆分不会阻碍 Android 使用 WorkManager、Coil、Keystore。
