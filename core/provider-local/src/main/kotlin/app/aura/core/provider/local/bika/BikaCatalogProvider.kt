@@ -20,6 +20,35 @@ class BikaCatalogProvider(
     private val apiClient: BikaApiClient = BikaApiClient(),
     private val tokenProvider: suspend () -> String? = { null },
 ) {
+    suspend fun home(): List<ComicSummary> {
+        val token = tokenProvider()
+        val randomComics = runCatching {
+            apiClient.get("/comics/random", token = token).asObject()
+        }.getOrNull()
+        val randomItems = randomComics
+            ?.pointerArray("comics")
+            .orEmpty()
+            .mapNotNull(::comicSummary)
+        if (randomItems.isNotEmpty()) {
+            return randomItems.distinctBy { it.id }.take(10)
+        }
+
+        val page = kotlin.random.Random.nextInt(1, 7)
+        val sort = listOf("dd", "da", "ld", "vd").random()
+        val fallback = apiClient.get(
+            "/comics",
+            query = listOf(
+                "page" to page.toString(),
+                "s" to sort,
+            ),
+            token = token,
+        ).asObject() ?: throw BikaUpstreamException("哔咔随机推荐响应格式错误")
+        return fallback.pointerArray("comics", "docs")
+            .mapNotNull(::comicSummary)
+            .distinctBy { it.id }
+            .take(10)
+    }
+
     suspend fun search(query: String, page: Int): PagedResult<ComicSummary> {
         val data = apiClient.post(
             "/comics/advanced-search",

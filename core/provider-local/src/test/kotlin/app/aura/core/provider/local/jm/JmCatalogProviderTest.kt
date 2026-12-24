@@ -113,6 +113,32 @@ class JmCatalogProviderTest {
 
 
     @Test
+    fun parsesHomeSectionsAndSkipsNovels() = runBlocking {
+        server.enqueueJsonData(
+            """
+            [
+              {"id":"26","title":"连载更新","type":"promote","content":[
+                {"id":"123","name":"漫画甲","author":["作者"],"image":"https://img.example/a.jpg"},
+                {"id":"68","name":"小说乙","image":"/media/novels/68_tmb.jpg"}
+              ]},
+              {"id":"library","title":"书库","type":"library","content":[
+                {"id":"999","name":"书库项"}
+              ]}
+            ]
+            """.trimIndent(),
+            FIXED_EPOCH,
+        )
+        val provider = JmCatalogProvider(testClient())
+
+        val sections = provider.home()
+
+        assertEquals(1, sections.size)
+        assertEquals("连载更新", sections[0].title)
+        assertEquals(listOf("123"), sections[0].comics.map { it.id })
+        assertEquals("https://img.example/a.jpg", sections[0].comics[0].coverUrl)
+    }
+
+    @Test
     fun signInCapturesSetCookieAndAvs() = runBlocking {
         server.enqueueJsonData(
             """{"s":"avs-token","username":"测试用户"}""",

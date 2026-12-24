@@ -10,6 +10,7 @@ import app.aura.core.domain.ComicDetail
 import app.aura.core.domain.ComicSummary
 import app.aura.core.domain.ContentSource
 import app.aura.core.domain.Credentials
+import app.aura.core.domain.HomeSection
 import app.aura.core.domain.LibraryProvider
 import app.aura.core.domain.NovelChapter
 import app.aura.core.domain.NovelDetail
@@ -60,6 +61,24 @@ class LocalProviderFactory(
 
     private inner class LocalCatalogProvider : CatalogProvider {
         override suspend fun capabilities(): ProviderCapabilities = ProviderCapabilities.Local
+
+        override suspend fun home(source: ContentSource): List<HomeSection> {
+            val key = "home:${source.name}"
+            cacheGet(key, HOME_CACHE_TTL_MILLIS)?.let(::decodeHomeSections)?.let { return it }
+            val result = when (source) {
+                ContentSource.Jm -> jmCatalogProvider.home()
+                ContentSource.Bika -> listOf(
+                    HomeSection(
+                        id = "random",
+                        title = "随机 10 本",
+                        comics = bikaCatalogProvider.home(),
+                    ),
+                )
+                ContentSource.Copy -> copyCatalogProvider.home()
+            }.filter { it.comics.isNotEmpty() }
+            cachePut(key, encodeHomeSections(result))
+            return result
+        }
 
         override suspend fun search(source: ContentSource, query: String, page: Int): PagedResult<ComicSummary> {
             val normalizedQuery = query.trim().lowercase()
@@ -215,6 +234,7 @@ class LocalProviderFactory(
     }
 
     private companion object {
+        const val HOME_CACHE_TTL_MILLIS = 15L * 60L * 1000L
         const val SEARCH_CACHE_TTL_MILLIS = 10L * 60L * 1000L
         const val DETAIL_CACHE_TTL_MILLIS = 12L * 60L * 60L * 1000L
         const val CHAPTER_CACHE_TTL_MILLIS = 24L * 60L * 60L * 1000L

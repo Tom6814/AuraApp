@@ -6,6 +6,7 @@ import app.aura.core.domain.ChapterSummary
 import app.aura.core.domain.ComicDetail
 import app.aura.core.domain.ComicSummary
 import app.aura.core.domain.ContentSource
+import app.aura.core.domain.HomeSection
 import app.aura.core.domain.PagedResult
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -17,6 +18,29 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
+
+
+fun encodeHomeSections(sections: List<HomeSection>): String {
+    return JsonArray(sections.map { section ->
+        buildJsonObject {
+            put("id", section.id)
+            put("title", section.title)
+            put("comics", JsonArray(section.comics.map(::encodeComicSummary)))
+        }
+    }).toString()
+}
+
+fun decodeHomeSections(text: String): List<HomeSection>? {
+    val root = runCatching { Json.parseToJsonElement(text) as? JsonArray }.getOrNull() ?: return null
+    return root.mapNotNull { element ->
+        val obj = element as? JsonObject ?: return@mapNotNull null
+        HomeSection(
+            id = obj.string("id"),
+            title = obj.string("title"),
+            comics = (obj["comics"] as? JsonArray)?.mapNotNull(::decodeComicSummary).orEmpty(),
+        )
+    }
+}
 
 fun encodeComicPage(result: PagedResult<ComicSummary>): String {
     return buildJsonObject {

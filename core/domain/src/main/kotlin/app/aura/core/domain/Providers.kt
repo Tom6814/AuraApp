@@ -2,6 +2,7 @@ package app.aura.core.domain
 
 interface CatalogProvider {
     suspend fun capabilities(): ProviderCapabilities
+    suspend fun home(source: ContentSource): List<HomeSection>
     suspend fun search(source: ContentSource, query: String, page: Int): PagedResult<ComicSummary>
     suspend fun comic(source: ContentSource, id: String): ComicDetail
     suspend fun chapter(source: ContentSource, id: String): ChapterDetail

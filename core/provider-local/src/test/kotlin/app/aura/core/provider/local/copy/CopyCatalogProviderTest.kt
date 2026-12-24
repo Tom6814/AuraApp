@@ -105,6 +105,29 @@ class CopyCatalogProviderTest {
 
 
     @Test
+    fun parsesHomeSections() = runBlocking {
+        server.enqueueJson(
+            """
+            {"code":200,"message":"ok","results":{
+              "recComics":{"list":[{"comic":{"path_word":"rec-comic","name":"推荐漫画","cover":"https://img.example/rec.jpg","author":[{"name":"作者甲"}]}}]},
+              "hotComics":[{"comic":{"path_word":"hot-comic","name":"热门漫画","cover":"https://img.example/hot.jpg","author":[{"name":"作者乙"}]}}],
+              "newComics":[],
+              "finishComics":{"list":[{"path_word":"done-comic","name":"完结漫画","cover":"https://img.example/done.jpg","author":[]}]}
+            }}
+            """.trimIndent(),
+        )
+        val provider = CopyCatalogProvider(apiClient = testClient())
+
+        val sections = provider.home()
+
+        assertEquals(listOf("推荐", "热门漫画", "完结精选"), sections.map { it.title })
+        assertEquals("rec-comic", sections[0].comics[0].id)
+        assertEquals("作者甲", sections[0].comics[0].author)
+        assertEquals("done-comic", sections[2].comics[0].id)
+        assertEquals("/api/v3/h5/homeIndex?platform=1", server.takeRequest().path)
+    }
+
+    @Test
     fun retriesAntiPiracyResponseWithOfficialAppIdentity() = runBlocking {
         server.enqueueJson("""{"code":210,"message":"請到官網更新最新APP","results":{"detail":"blocked"}}""")
         server.enqueueJson("""{"code":200,"message":"ok","results":{"list":[]}}""")

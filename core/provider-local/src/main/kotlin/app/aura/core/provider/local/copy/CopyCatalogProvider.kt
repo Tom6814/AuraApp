@@ -6,6 +6,7 @@ import app.aura.core.domain.ChapterSummary
 import app.aura.core.domain.ComicDetail
 import app.aura.core.domain.ComicSummary
 import app.aura.core.domain.ContentSource
+import app.aura.core.domain.HomeSection
 import app.aura.core.domain.PagedResult
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -17,6 +18,23 @@ import kotlinx.serialization.json.intOrNull
 class CopyCatalogProvider(
     private val apiClient: CopyApiClient = CopyApiClient(),
 ) {
+    suspend fun home(): List<HomeSection> {
+        val root = apiClient.get("/h5/homeIndex", listOf("platform" to "1"))
+        val sections = mutableListOf<HomeSection>()
+        fun add(id: String, title: String, values: List<JsonElement>) {
+            val comics = values.mapNotNull(::homeComicSummary).distinctBy { it.id }
+            if (comics.isNotEmpty()) {
+                sections += HomeSection(id = id, title = title, comics = comics)
+            }
+        }
+        add("recommended", "推荐", root.array("recComics"))
+        add("rank-day", "今日热门", root.array("rankDayComics"))
+        add("hot", "热门漫画", (root["hotComics"] as? JsonArray)?.toList().orEmpty())
+        add("new", "最新更新", (root["newComics"] as? JsonArray)?.toList().orEmpty())
+        add("finished", "完结精选", root.array("finishComics"))
+        return sections
+    }
+
     suspend fun search(query: String, page: Int): PagedResult<ComicSummary> {
         val safePage = page.coerceAtLeast(1)
         val root = apiClient.get(
@@ -150,8 +168,17 @@ class CopyCatalogProvider(
         }
     }
 
+    private fun homeComicSummary(element: JsonElement): ComicSummary? {
+        val obj = element.asObject() ?: return null
+        return comicSummary((obj["comic"] as? JsonObject) ?: obj)
+    }
+
     private fun JsonElement.array(name: String): List<JsonElement> {
-        return ((asObject()?.get(name)) as? JsonArray)?.toList().orEmpty()
+        return when (val value = asObject()?.get(name)) {
+            is JsonArray -> value.toList()
+            is JsonObject -> (value["list"] as? JsonArray)?.toList().orEmpty()
+            else -> emptyList()
+        }
     }
 
     private fun JsonElement.obj(name: String): JsonObject? = asObject()?.get(name) as? JsonObject

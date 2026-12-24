@@ -6,6 +6,7 @@ import app.aura.core.domain.ChapterSummary
 import app.aura.core.domain.ComicDetail
 import app.aura.core.domain.ComicSummary
 import app.aura.core.domain.ContentSource
+import app.aura.core.domain.HomeSection
 import app.aura.core.domain.PagedResult
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -19,6 +20,49 @@ import kotlinx.serialization.json.longOrNull
 class JmCatalogProvider(
     private val apiClient: JmApiClient = JmApiClient(),
 ) {
+    suspend fun home(): List<HomeSection> {
+        val root = getElement("/promote", listOf("page" to "0"))
+        val sectionElements = when (root) {
+            is JsonArray -> root.toList()
+            is JsonObject -> root.values.toList()
+            else -> emptyList()
+        }
+        val sections = sectionElements.mapIndexedNotNull { index, element ->
+            val obj = element.asObject() ?: return@mapIndexedNotNull null
+            if (obj.string("type") == "library") {
+                return@mapIndexedNotNull null
+            }
+            val comics = obj.array("content")
+                .filter { item ->
+                    val image = item.asObject()?.string("image").orEmpty()
+                    !image.contains("/media/novels/") && !image.contains("/media/library/")
+                }
+                .mapNotNull(::comicSummary)
+                .distinctBy { it.id }
+            if (comics.isEmpty()) {
+                null
+            } else {
+                HomeSection(
+                    id = obj.string("id").ifBlank { "section-$index" },
+                    title = obj.string("title").ifBlank { "推荐" },
+                    comics = comics,
+                )
+            }
+        }
+        if (sections.isNotEmpty()) {
+            return sections
+        }
+
+        val latest = getJson("/latest", listOf("page" to "0"))
+            .listContent()
+            .mapNotNull(::comicSummary)
+        return if (latest.isEmpty()) {
+            emptyList()
+        } else {
+            listOf(HomeSection(id = "latest", title = "最新上架", comics = latest))
+        }
+    }
+
     suspend fun search(query: String, page: Int): PagedResult<ComicSummary> {
         val root = getJson(
             "/search",
@@ -108,9 +152,13 @@ class JmCatalogProvider(
     }
 
     private suspend fun getJson(path: String, query: List<Pair<String, String>>): JsonObject {
-        val bytes = apiClient.get(path, query)
-        return Json.parseToJsonElement(bytes.decodeToString()).asObject()
+        return getElement(path, query).asObject()
             ?: throw JmUpstreamException("unexpected JM response shape")
+    }
+
+    private suspend fun getElement(path: String, query: List<Pair<String, String>>): JsonElement {
+        val bytes = apiClient.get(path, query)
+        return Json.parseToJsonElement(bytes.decodeToString())
     }
 
     private fun comicSummary(element: JsonElement): ComicSummary? {
@@ -123,14 +171,22 @@ class JmCatalogProvider(
             id = id,
             source = ContentSource.Jm,
             title = obj.string("name").ifBlank { obj.string("title") },
-            coverUrl = obj.string("image").ifBlank { coverUrl(id) },
+            coverUrl = normalizeCover(obj.string("image"), id),
             author = obj.author("author").ifBlank { null },
             tags = obj.tags("tags"),
         )
     }
 
+    private fun normalizeCover(raw: String, id: String): String {
+        return when {
+            raw.startsWith("http://") || raw.startsWith("https://") -> raw
+            raw.startsWith("/") && !raw.contains("/media/library/") -> "https://cdn-msp.jmapiproxy2.cc$raw"
+            else -> coverUrl(id)
+        }
+    }
+
     private fun coverUrl(id: String): String {
-        return "https://cdn-msp.jmapiproxy1.cc/media/albums/$id.jpg"
+        return "https://cdn-msp.jmapiproxy2.cc/media/albums/$id.jpg"
     }
 
     private fun imageUrl(photoId: String, imageName: String, domain: String): String {

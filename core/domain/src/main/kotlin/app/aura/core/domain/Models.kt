@@ -15,6 +15,12 @@ data class ComicSummary(
     val tags: List<String> = emptyList(),
 )
 
+data class HomeSection(
+    val id: String,
+    val title: String,
+    val comics: List<ComicSummary>,
+)
+
 data class ComicDetail(
     val summary: ComicSummary,
     val description: String? = null,

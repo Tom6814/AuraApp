@@ -17,6 +17,7 @@ import app.aura.core.domain.ContentSource
 import app.aura.core.domain.Credentials
 import app.aura.core.domain.DeviceInfo
 import app.aura.core.domain.HistorySyncItem
+import app.aura.core.domain.HomeSection
 import app.aura.core.domain.HistorySyncResult
 import app.aura.core.domain.LibraryProvider
 import app.aura.core.domain.NovelProvider
@@ -62,6 +63,10 @@ class AuraProviderFactory(
         private val delegate: CatalogProvider,
     ) : CatalogProvider {
         override suspend fun capabilities(): ProviderCapabilities = ProviderCapabilities.Aura
+
+        override suspend fun home(source: ContentSource): List<HomeSection> {
+            return delegate.home(source)
+        }
 
         override suspend fun search(source: ContentSource, query: String, page: Int): PagedResult<ComicSummary> {
             return delegate.search(source, query, page)

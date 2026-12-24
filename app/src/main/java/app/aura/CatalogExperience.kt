@@ -21,7 +21,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -72,6 +74,7 @@ import app.aura.core.domain.ClientProviderBundle
 import app.aura.core.domain.ComicDetail
 import app.aura.core.domain.ComicSummary
 import app.aura.core.domain.ContentSource
+import app.aura.core.domain.HomeSection
 import app.aura.core.domain.ReadingHistory
 import android.app.Activity
 import android.content.Context
@@ -96,6 +99,9 @@ private class CatalogBrowseState {
     var searched by mutableStateOf(false)
     var page by mutableStateOf(1)
     var hasMore by mutableStateOf(false)
+    var homeSections by mutableStateOf<List<HomeSection>>(emptyList())
+    var homeLoading by mutableStateOf(false)
+    var homeError by mutableStateOf<String?>(null)
 }
 
 sealed interface CatalogOpenRequest {
@@ -189,6 +195,19 @@ private fun CatalogBrowseScreen(
     modifier: Modifier,
     onOpenComic: (ComicSummary) -> Unit,
 ) {
+    LaunchedEffect(state.source) {
+        state.homeLoading = true
+        state.homeError = null
+        try {
+            state.homeSections = providers.catalog.home(state.source)
+        } catch (exception: Exception) {
+            state.homeSections = emptyList()
+            state.homeError = exception.message ?: "首页暂时加载失败"
+        } finally {
+            state.homeLoading = false
+        }
+    }
+
     val scope = rememberCoroutineScope()
     var searchJob by remember { mutableStateOf<Job?>(null) }
 
@@ -342,11 +361,45 @@ private fun CatalogBrowseScreen(
                     )
                 }
             }
+            state.homeLoading -> {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    LoadingBlock(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(420.dp),
+                    )
+                }
+            }
+            state.homeSections.isNotEmpty() -> {
+                state.homeSections.forEach { section ->
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "home-title-${section.id}") {
+                        Text(
+                            text = section.title,
+                            modifier = Modifier.padding(top = 8.dp),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "home-row-${section.id}") {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            items(section.comics, key = { "${section.id}:${it.source}:${it.id}" }) { comic ->
+                                Box(modifier = Modifier.width(142.dp)) {
+                                    ComicResultCard(
+                                        comic = comic,
+                                        imageLoader = imageLoader,
+                                        onClick = { onOpenComic(comic) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             else -> {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     EmptyBlock(
-                        title = "先搜一部想看的作品",
-                        body = "第一版直连搜索已经接上；阅读链路会从结果一路进入章节。",
+                        title = "首页暂时没有内容",
+                        body = state.homeError ?: "这个数据源暂时取不到推荐；可以直接搜索，或切换数据源。",
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(420.dp),

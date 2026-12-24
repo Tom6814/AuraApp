@@ -6,6 +6,7 @@ import app.aura.core.domain.ChapterSummary
 import app.aura.core.domain.ComicDetail
 import app.aura.core.domain.ComicSummary
 import app.aura.core.domain.ContentSource
+import app.aura.core.domain.HomeSection
 import app.aura.core.domain.PagedResult
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -49,6 +50,19 @@ class CatalogCacheSerializationTest {
 
         assertEquals(detail, decodeComicDetail(encodeComicDetail(detail)))
         assertEquals(chapter, decodeChapterDetail(encodeChapterDetail(chapter)))
+    }
+
+    @Test
+    fun homeSectionsRoundTrip() {
+        val sections = listOf(
+            HomeSection(
+                id = "recommended",
+                title = "推荐",
+                comics = listOf(ComicSummary("copy-1", ContentSource.Copy, "推荐漫画", "https://img.example/c.jpg")),
+            ),
+        )
+
+        assertEquals(sections, decodeHomeSections(encodeHomeSections(sections)))
     }
 
     @Test
