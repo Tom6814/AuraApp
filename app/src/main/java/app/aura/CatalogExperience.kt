@@ -230,13 +230,21 @@ private fun CatalogBrowseScreen(
                         modifier = Modifier.weight(1f),
                         onClick = { state.source = ContentSource.Bika },
                     )
-                    Button(
-                        onClick = { search() },
-                        modifier = Modifier.weight(1.2f),
-                        shape = RoundedCornerShape(16.dp),
-                    ) {
-                        Text("搜索")
-                    }
+                    SourceChoice(
+                        title = "拷贝",
+                        selected = state.source == ContentSource.Copy,
+                        modifier = Modifier.weight(1f),
+                        onClick = { state.source = ContentSource.Copy },
+                    )
+                }
+                Button(
+                    onClick = { search() },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 10.dp),
+                    shape = RoundedCornerShape(16.dp),
+                ) {
+                    Text("搜索")
                 }
                 Row(
                     modifier = Modifier.padding(top = 10.dp),
@@ -469,7 +477,11 @@ private fun ComicDetailScreen(
                                 )
                             }
                             Text(
-                                text = if (comic.source == ContentSource.Jm) "JM 直连" else "哔咔直连",
+                                text = when (comic.source) {
+                                    ContentSource.Jm -> "JM 直连"
+                                    ContentSource.Bika -> "哔咔直连"
+                                    ContentSource.Copy -> "拷贝直连"
+                                },
                                 modifier = Modifier.padding(top = 10.dp),
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.primary,

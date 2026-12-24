@@ -61,6 +61,13 @@ fun AccountSettingsSection(
             unsignedHint = "JM 可匿名浏览；登录后可使用账号能力",
             modifier = Modifier.padding(top = 12.dp),
         )
+        UpstreamAccountLoginCard(
+            providers = providers,
+            source = ContentSource.Copy,
+            title = "拷贝账号",
+            unsignedHint = "拷贝漫画可匿名浏览；登录后可使用收藏能力",
+            modifier = Modifier.padding(top = 12.dp),
+        )
     }
 }
 

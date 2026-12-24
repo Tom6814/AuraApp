@@ -29,14 +29,20 @@ import app.aura.core.domain.ServerDownloadStatus
 import app.aura.core.domain.ServerDownloadTask
 import app.aura.core.domain.ServerDownloadType
 import app.aura.core.domain.UpstreamAccountState
+import app.aura.core.domain.UpstreamLinkState
 import app.aura.core.provider.local.LocalProviderFactory
 
 class AuraProviderFactory(
     private val serverBaseUrl: String,
     private val localDataPlaneFactory: LocalProviderFactory = LocalProviderFactory(),
+    private val sessionStore: AuraSessionStore = InMemoryAuraSessionStore(),
 ) {
     init {
         require(serverBaseUrl.isNotBlank()) { "Aura server URL must not be blank" }
+    }
+
+    private val apiClient: AuraApiClient by lazy {
+        AuraApiClient(serverBaseUrl, sessionStore)
     }
 
     fun create(): ClientProviderBundle {
@@ -47,14 +53,11 @@ class AuraProviderFactory(
             override val novel: NovelProvider = dataPlane.novel
             override val account: AccountProvider = AuraAccountProvider()
             override val library: LibraryProvider = AuraLibraryProvider()
-            override val aura: AuraControlPlane = PlaceholderAuraControlPlane()
+            override val aura: AuraControlPlane = NetworkAuraControlPlane()
         }
     }
 
-    /**
-     * Aura uses the same direct-upstream catalog implementation as local mode.
-     * Server catalog/image proxies will later be added here only as fallback.
-     */
+    /** Aura uses the same direct-upstream catalog implementation as local mode. */
     private inner class AuraCatalogProvider(
         private val delegate: CatalogProvider,
     ) : CatalogProvider {
@@ -73,22 +76,18 @@ class AuraProviderFactory(
         }
     }
 
-    /**
-     * Personalized upstream writes in Aura mode should default to server-side
-     * proxying. JM rides on the Aura/JM identity; Bika uses the existing bound
-     * account and only asks the user to repair it when unlinked or expired.
-     */
     private inner class AuraAccountProvider : AccountProvider {
         override suspend fun state(source: ContentSource): UpstreamAccountState {
-            notImplemented("Aura upstream account state")
+            return apiClient.upstreamAccounts().firstOrNull { it.source == source }
+                ?: UpstreamAccountState(source = source, state = UpstreamLinkState.Unlinked)
         }
 
         override suspend fun bind(source: ContentSource, credentials: Credentials): UpstreamAccountState {
-            notImplemented("Aura upstream account bind repair")
+            return apiClient.bindUpstreamAccount(source, credentials)
         }
 
         override suspend fun unbind(source: ContentSource) {
-            notImplemented("Aura upstream account unbind")
+            apiClient.deleteUpstreamAccount(source)
         }
 
         override suspend fun favorites(source: ContentSource, page: Int): PagedResult<ComicSummary> {
@@ -105,95 +104,87 @@ class AuraProviderFactory(
     }
 
     private inner class AuraLibraryProvider : LibraryProvider {
-        override suspend fun history(): List<ReadingHistory> {
-            notImplemented("Aura history sync")
-        }
+        override suspend fun history(): List<ReadingHistory> = apiClient.historySince(0)
 
         override suspend fun saveHistory(entry: ReadingHistory) {
-            notImplemented("Aura history write")
+            apiClient.pushHistory(
+                listOf(
+                    HistorySyncItem(
+                        clientMutationId = "manual-${entry.source.name.lowercase()}-${entry.comicId}-${entry.updatedAtEpochMillis}",
+                        source = entry.source,
+                        comicId = entry.comicId,
+                        chapterId = entry.chapterId,
+                        pageIndex = entry.pageIndex,
+                        progress = 0f,
+                        updatedAtEpochMillis = entry.updatedAtEpochMillis,
+                    ),
+                ),
+            )
         }
 
-        override suspend fun readerSettings(): ReaderSettings = ReaderSettings()
+        override suspend fun readerSettings(): ReaderSettings = apiClient.readerSettings()
 
         override suspend fun saveReaderSettings(settings: ReaderSettings) {
-            notImplemented("Aura reader settings sync")
+            apiClient.saveReaderSettings(settings)
         }
     }
 
-    private inner class PlaceholderAuraControlPlane : AuraControlPlane {
-        override val sync: AuraSyncProvider = PlaceholderAuraSyncProvider()
-        override val serverDownloads: ServerDownloadProvider = PlaceholderServerDownloadProvider()
+    private inner class NetworkAuraControlPlane : AuraControlPlane {
+        override val sync: AuraSyncProvider = NetworkAuraSyncProvider()
+        override val serverDownloads: ServerDownloadProvider = NetworkServerDownloadProvider()
 
-        override suspend fun manifest(): ClientManifest {
-            notImplemented("Aura client manifest")
-        }
+        override suspend fun manifest(): ClientManifest = apiClient.manifest()
 
         override suspend fun login(credentials: Credentials, device: DeviceInfo): AuraSession {
-            notImplemented("Aura client login")
+            return apiClient.login(credentials, device)
         }
 
         override suspend fun refresh(refreshToken: String): AuraSession {
-            notImplemented("Aura token refresh")
+            return apiClient.refresh(refreshToken)
         }
 
-        override suspend fun logout() {
-            notImplemented("Aura logout")
-        }
+        override suspend fun logout() = apiClient.logout()
 
-        override suspend fun me(): AuraUser {
-            notImplemented("Aura current user")
-        }
+        override suspend fun me(): AuraUser = apiClient.me()
 
-        override suspend fun upstreamAccounts(): List<UpstreamAccountState> {
-            notImplemented("upstream account states")
-        }
+        override suspend fun upstreamAccounts(): List<UpstreamAccountState> = apiClient.upstreamAccounts()
 
         override suspend fun bindUpstreamAccount(
             source: ContentSource,
             credentials: Credentials,
-        ): UpstreamAccountState {
-            notImplemented("bind upstream account")
-        }
+        ): UpstreamAccountState = apiClient.bindUpstreamAccount(source, credentials)
 
         override suspend fun deleteUpstreamAccount(source: ContentSource) {
-            notImplemented("delete upstream account")
+            apiClient.deleteUpstreamAccount(source)
         }
     }
 
-    private inner class PlaceholderAuraSyncProvider : AuraSyncProvider {
+    private inner class NetworkAuraSyncProvider : AuraSyncProvider {
         override suspend fun historySince(epochMillis: Long): List<ReadingHistory> {
-            notImplemented("Aura history pull")
+            return apiClient.historySince(epochMillis)
         }
 
         override suspend fun pushHistory(items: List<HistorySyncItem>): List<HistorySyncResult> {
-            notImplemented("Aura history batch push")
+            return apiClient.pushHistory(items)
         }
 
-        override suspend fun readerSettings(): ReaderSettings {
-            notImplemented("Aura synced reader settings")
-        }
+        override suspend fun readerSettings(): ReaderSettings = apiClient.readerSettings()
 
         override suspend fun saveReaderSettings(settings: ReaderSettings) {
-            notImplemented("Aura synced reader settings write")
+            apiClient.saveReaderSettings(settings)
         }
     }
 
-    private inner class PlaceholderServerDownloadProvider : ServerDownloadProvider {
+    private inner class NetworkServerDownloadProvider : ServerDownloadProvider {
         override suspend fun tasks(
             status: ServerDownloadStatus?,
             type: ServerDownloadType?,
             page: Int,
-        ): PagedResult<ServerDownloadTask> {
-            notImplemented("server download task list")
-        }
+        ): PagedResult<ServerDownloadTask> = apiClient.downloadTasks(status, type, page)
 
-        override suspend fun task(id: String): ServerDownloadTask {
-            notImplemented("server download task detail")
-        }
+        override suspend fun task(id: String): ServerDownloadTask = apiClient.downloadTask(id)
 
-        override suspend fun delete(id: String) {
-            notImplemented("server download task delete")
-        }
+        override suspend fun delete(id: String) = apiClient.deleteDownloadTask(id)
     }
 
     private fun notImplemented(feature: String): Nothing {

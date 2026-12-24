@@ -1,0 +1,132 @@
+package app.aura.core.provider.local.copy
+
+import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+class CopyCatalogProviderTest {
+    private lateinit var server: MockWebServer
+
+    @Before
+    fun setUp() {
+        server = MockWebServer()
+        server.start()
+    }
+
+    @After
+    fun tearDown() {
+        server.shutdown()
+    }
+
+    @Test
+    fun loginUsesSaltedBase64Password() = runBlocking {
+        server.enqueueJson("""{"code":200,"message":"ok","results":{"token":"copy-token","user_id":"u1"}}""")
+
+        val token = testClient().signIn("copy-user", "secret")
+
+        assertEquals("copy-token", token)
+        val request = server.takeRequest()
+        assertEquals("POST", request.method)
+        assertEquals("/api/v3/login", request.path)
+        assertEquals("2025.05.09", request.getHeader("version"))
+        assertEquals("https://2025copy.com", request.getHeader("Origin"))
+        val body = request.body.readUtf8()
+        assertTrue(body.contains("username=copy-user"))
+        assertTrue(body.contains("password=c2VjcmV0LTE3Mjk%3D"))
+        assertTrue(body.contains("salt=1729"))
+    }
+
+    @Test
+    fun parsesSearchDetailAndChapterPages() = runBlocking {
+        server.enqueueJson(
+            """
+            {"code":200,"message":"ok","results":{"list":[{
+              "path_word":"copy-comic",
+              "name":"拷贝漫画",
+              "cover":"https://img.example/cover.jpg",
+              "author":[{"name":"作者"}],
+              "theme":[{"name":"冒险"}]
+            }]}}
+            """.trimIndent(),
+        )
+        server.enqueueJson(
+            """
+            {"code":200,"message":"ok","results":{
+              "comic":{"path_word":"copy-comic","name":"拷贝漫画","brief":"简介","cover":"https://img.example/cover.jpg"},
+              "groups":{"default":{"path_word":"default","name":"默认"}}
+            }}
+            """.trimIndent(),
+        )
+        server.enqueueJson(
+            """
+            {"code":200,"message":"ok","results":{"list":[
+              {"uuid":"chapter-uuid","name":"第一话"}
+            ]}}
+            """.trimIndent(),
+        )
+        server.enqueueJson(
+            """
+            {"code":200,"message":"ok","results":{"chapter":{
+              "name":"第一话",
+              "contents":[{"url":"https://img.example/2.webp"},{"url":"https://img.example/1.webp"}],
+              "words":[1,0]
+            }}}
+            """.trimIndent(),
+        )
+        val provider = CopyCatalogProvider(apiClient = testClient())
+
+        val search = provider.search("测试", 1)
+        assertEquals(1, search.items.size)
+        assertEquals("copy-comic", search.items[0].id)
+        assertEquals("作者", search.items[0].author)
+        assertEquals(listOf("冒险"), search.items[0].tags)
+
+        val comic = provider.comic("copy-comic")
+        assertEquals("简介", comic.description)
+        assertEquals(1, comic.chapters.size)
+        assertEquals("copy-comic:chapter-uuid", comic.chapters[0].id)
+
+        val chapter = provider.chapter("copy-comic:chapter-uuid")
+        assertEquals("第一话", chapter.title)
+        assertEquals(2, chapter.pages.size)
+        assertEquals("https://img.example/1.webp", chapter.pages[0].imageUrl)
+        assertEquals("https://img.example/2.webp", chapter.pages[1].imageUrl)
+
+        assertEquals("/api/v3/search/comic?limit=18&offset=0&q=%E6%B5%8B%E8%AF%95&q_type=&platform=1", server.takeRequest().path)
+        assertEquals("/api/v3/comic2/copy-comic?platform=1", server.takeRequest().path)
+        assertEquals("/api/v3/comic/copy-comic/group/default/chapters?limit=500&offset=0", server.takeRequest().path)
+        assertEquals("/api/v3/comic/copy-comic/chapter2/chapter-uuid?platform=1", server.takeRequest().path)
+    }
+
+
+    @Test
+    fun retriesAntiPiracyResponseWithOfficialAppIdentity() = runBlocking {
+        server.enqueueJson("""{"code":210,"message":"請到官網更新最新APP","results":{"detail":"blocked"}}""")
+        server.enqueueJson("""{"code":200,"message":"ok","results":{"list":[]}}""")
+
+        testClient().get("/search/comic")
+
+        server.takeRequest()
+        val retry = server.takeRequest()
+        assertEquals("com.manga2020.app", retry.getHeader("x-requested-with"))
+        assertTrue(retry.getHeader("User-Agent").orEmpty().contains("iDOKit/1.0.0"))
+    }
+
+    private fun testClient(): CopyApiClient {
+        return CopyApiClient(baseUrls = listOf(server.url("/api/v3")))
+    }
+
+    private fun MockWebServer.enqueueJson(body: String) {
+        enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "application/json")
+                .setBody(body),
+        )
+    }
+}

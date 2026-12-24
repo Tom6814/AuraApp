@@ -3,6 +3,9 @@ package app.aura
 import android.content.Context
 import android.util.Base64
 import app.aura.core.domain.ContentSource
+import app.aura.core.domain.AuraSession
+import app.aura.core.domain.AuraUser
+import app.aura.core.provider.aura.AuraSessionStore
 import app.aura.core.provider.local.LocalCredentialStore
 import java.security.KeyStore
 import javax.crypto.Cipher
@@ -41,6 +44,45 @@ class AndroidLocalCredentialStore(
     private fun tokenKey(source: ContentSource): String = "token_${source.name.lowercase()}"
 
     private fun usernameKey(source: ContentSource): String = "username_${source.name.lowercase()}"
+}
+
+class AndroidAuraSessionStore(
+    context: Context,
+) : AuraSessionStore {
+    private val preferences = context.getSharedPreferences("aura_server_session", Context.MODE_PRIVATE)
+
+    override suspend fun load(): AuraSession? {
+        val access = preferences.getString("access_token", null)
+            ?.let { encoded -> runCatching { CredentialCipher.decrypt(encoded) }.getOrNull() }
+            ?: return null
+        val username = preferences.getString("username", null) ?: return null
+        return AuraSession(
+            accessToken = access,
+            refreshToken = preferences.getString("refresh_token", null)
+                ?.let { encoded -> runCatching { CredentialCipher.decrypt(encoded) }.getOrNull() },
+            expiresAtEpochMillis = preferences.getLong("expires_at", 0L),
+            user = AuraUser(
+                username = username,
+                isAdmin = preferences.getBoolean("is_admin", false),
+            ),
+            deviceId = preferences.getString("device_id", null).orEmpty(),
+        )
+    }
+
+    override suspend fun save(session: AuraSession) {
+        preferences.edit()
+            .putString("access_token", CredentialCipher.encrypt(session.accessToken))
+            .putString("refresh_token", session.refreshToken?.let(CredentialCipher::encrypt))
+            .putLong("expires_at", session.expiresAtEpochMillis)
+            .putString("username", session.user.username)
+            .putBoolean("is_admin", session.user.isAdmin)
+            .putString("device_id", session.deviceId)
+            .apply()
+    }
+
+    override suspend fun clear() {
+        preferences.edit().clear().apply()
+    }
 }
 
 private object CredentialCipher {

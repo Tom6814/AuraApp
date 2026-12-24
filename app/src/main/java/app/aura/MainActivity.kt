@@ -1,5 +1,6 @@
 package app.aura
 
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -24,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -32,6 +34,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Surface
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -40,6 +43,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,12 +54,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.res.painterResource
 import app.aura.core.domain.ClientMode
+import app.aura.core.domain.Credentials
+import app.aura.core.domain.DeviceInfo
 import app.aura.core.domain.ClientProviderBundle
 import app.aura.core.domain.ProviderCapabilities
+import app.aura.core.provider.aura.AuraApiException
+import app.aura.core.provider.aura.AuraProviderFactory
 import app.aura.core.provider.local.LocalProviderFactory
 import app.aura.ui.theme.AuraAppTheme
+import java.util.UUID
+import kotlinx.coroutines.launch
+
+private const val AURA_SERVER_BASE_URL = "https://web2.jmco.cc"
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -87,6 +100,13 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private enum class AuraLoginState {
+    NotRequired,
+    Checking,
+    Required,
+    Ready,
+}
+
 @Composable
 fun AuraRoot(
     initialAgeConfirmed: Boolean,
@@ -99,12 +119,62 @@ fun AuraRoot(
     var ageConfirmed by remember { mutableStateOf(initialAgeConfirmed) }
     var selectedMode by remember { mutableStateOf(initialMode) }
     var watermarkRemovalEnabled by remember { mutableStateOf(initialWatermarkRemovalEnabled) }
+    var auraLoginState by remember { mutableStateOf(AuraLoginState.NotRequired) }
     val mode = selectedMode
     val context = LocalContext.current
-    val providers = remember {
-        LocalProviderFactory(
-            credentialStore = AndroidLocalCredentialStore(context.applicationContext),
-        ).create()
+    val applicationContext = context.applicationContext
+    val credentialStore = remember { AndroidLocalCredentialStore(applicationContext) }
+    val auraSessionStore = remember { AndroidAuraSessionStore(applicationContext) }
+    val localFactory = remember { LocalProviderFactory(credentialStore = credentialStore) }
+    val providers = remember(mode) {
+        if (mode == ClientMode.Aura) {
+            AuraProviderFactory(
+                serverBaseUrl = AURA_SERVER_BASE_URL,
+                localDataPlaneFactory = localFactory,
+                sessionStore = auraSessionStore,
+            ).create()
+        } else {
+            localFactory.create()
+        }
+    }
+    val deviceId = remember {
+        val devicePreferences = applicationContext.getSharedPreferences("aura_device", android.content.Context.MODE_PRIVATE)
+        devicePreferences.getString("device_id", null) ?: UUID.randomUUID().toString().also { id ->
+            devicePreferences.edit().putString("device_id", id).apply()
+        }
+    }
+    val appVersion = remember {
+        runCatching {
+            applicationContext.packageManager.getPackageInfo(applicationContext.packageName, 0).versionName
+        }.getOrNull() ?: "dev"
+    }
+    val deviceInfo = remember(deviceId, appVersion) {
+        DeviceInfo(
+            deviceId = deviceId,
+            platform = "android",
+            name = Build.MODEL ?: "Android",
+            appVersion = appVersion,
+        )
+    }
+
+    LaunchedEffect(mode) {
+        if (mode != ClientMode.Aura) {
+            auraLoginState = AuraLoginState.NotRequired
+            return@LaunchedEffect
+        }
+        auraLoginState = AuraLoginState.Checking
+        if (auraSessionStore.load() == null) {
+            auraLoginState = AuraLoginState.Required
+            return@LaunchedEffect
+        }
+        auraLoginState = try {
+            providers.aura?.me()
+            AuraLoginState.Ready
+        } catch (error: AuraApiException) {
+            if (error.unauthorized) AuraLoginState.Required else AuraLoginState.Ready
+        } catch (_: Exception) {
+            AuraLoginState.Ready
+        }
     }
 
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -122,6 +192,12 @@ fun AuraRoot(
                         onModeSelected(it)
                     },
                 )
+                mode == ClientMode.Aura && auraLoginState == AuraLoginState.Checking -> AuraLoginLoadingScreen()
+                mode == ClientMode.Aura && auraLoginState != AuraLoginState.Ready -> AuraLoginScreen(
+                    providers = providers,
+                    device = deviceInfo,
+                    onLoggedIn = { auraLoginState = AuraLoginState.Ready },
+                )
                 else -> HomeScreen(
                     mode = mode,
                     providers = providers,
@@ -133,6 +209,9 @@ fun AuraRoot(
                     onModeSelected = {
                         selectedMode = it
                         onModeSelected(it)
+                    },
+                    onAuraLoggedOut = {
+                        auraLoginState = AuraLoginState.Required
                     },
                 )
             }
@@ -433,6 +512,146 @@ private fun SoftPill(text: String) {
     }
 }
 
+
+@Composable
+private fun AuraLoginLoadingScreen() {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .systemBarsPadding(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        CircularProgressIndicator()
+        Text(
+            text = "正在确认 Aura 登录状态…",
+            modifier = Modifier.padding(top = 16.dp),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun AuraLoginScreen(
+    providers: ClientProviderBundle,
+    device: DeviceInfo,
+    onLoggedIn: () -> Unit,
+) {
+    var username by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var loading by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .systemBarsPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp, vertical = 20.dp),
+    ) {
+        BrandHeader()
+        Text(
+            text = "登录 JM 账号",
+            modifier = Modifier.padding(top = 34.dp),
+            style = MaterialTheme.typography.headlineLarge,
+            fontWeight = FontWeight.Bold,
+        )
+        Text(
+            text = "Aura 会直接向服务端验证你的 JM 账号；验证通过后，服务端会自动准备好对应的 Aura 账号。登录前暂时不能使用浏览、书架、下载和插件功能。",
+            modifier = Modifier.padding(top = 8.dp),
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 24.dp),
+            shape = RoundedCornerShape(topStart = 30.dp, topEnd = 14.dp, bottomEnd = 30.dp, bottomStart = 14.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        ) {
+            Column(modifier = Modifier.padding(22.dp)) {
+                OutlinedTextField(
+                    value = username,
+                    onValueChange = {
+                        username = it
+                        errorMessage = null
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("JM 用户名") },
+                    singleLine = true,
+                    enabled = !loading,
+                )
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = {
+                        password = it
+                        errorMessage = null
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 12.dp),
+                    label = { Text("JM 密码") },
+                    singleLine = true,
+                    enabled = !loading,
+                    visualTransformation = PasswordVisualTransformation(),
+                )
+                errorMessage?.let { message ->
+                    Text(
+                        text = message,
+                        modifier = Modifier.padding(top = 12.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                Button(
+                    onClick = {
+                        scope.launch {
+                            loading = true
+                            errorMessage = null
+                            try {
+                                val aura = providers.aura
+                                    ?: throw IllegalStateException("当前模式没有 Aura 控制面")
+                                aura.login(Credentials(username.trim(), password), device)
+                                onLoggedIn()
+                            } catch (error: AuraApiException) {
+                                errorMessage = error.message ?: "Aura 登录失败"
+                            } catch (error: Exception) {
+                                errorMessage = error.message ?: "网络或服务暂时不可用"
+                            } finally {
+                                loading = false
+                            }
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 18.dp),
+                    enabled = !loading && username.isNotBlank() && password.isNotBlank(),
+                    shape = RoundedCornerShape(17.dp),
+                ) {
+                    if (loading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onPrimary,
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                    }
+                    Text(if (loading) "正在登录…" else "登录 JM 账号")
+                }
+                Text(
+                    text = "你的密码只用于本次登录验证，不会在本地明文保存。",
+                    modifier = Modifier.padding(top = 12.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
 private enum class HomeTab(
     val label: String,
     val iconRes: Int,
@@ -451,6 +670,7 @@ private fun HomeScreen(
     watermarkRemovalEnabled: Boolean,
     onWatermarkRemovalChanged: (Boolean) -> Unit,
     onModeSelected: (ClientMode) -> Unit,
+    onAuraLoggedOut: () -> Unit,
 ) {
     var selectedTab by remember { mutableStateOf(HomeTab.Browse) }
     var readerActive by remember { mutableStateOf(false) }
@@ -511,6 +731,7 @@ private fun HomeScreen(
                     watermarkRemovalEnabled = watermarkRemovalEnabled,
                     onWatermarkRemovalChanged = onWatermarkRemovalChanged,
                     onModeSelected = onModeSelected,
+                    onAuraLoggedOut = onAuraLoggedOut,
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(horizontal = 24.dp),
@@ -673,6 +894,7 @@ private fun SettingsScreen(
     watermarkRemovalEnabled: Boolean,
     onWatermarkRemovalChanged: (Boolean) -> Unit,
     onModeSelected: (ClientMode) -> Unit,
+    onAuraLoggedOut: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -710,6 +932,13 @@ private fun SettingsScreen(
             selected = mode == ClientMode.Local,
             onClick = { onModeSelected(ClientMode.Local) },
         )
+        if (mode == ClientMode.Aura) {
+            AuraSessionSettingsCard(
+                providers = providers,
+                onLoggedOut = onAuraLoggedOut,
+                modifier = Modifier.padding(top = 12.dp),
+            )
+        }
         Text(
             text = "图像处理",
             modifier = Modifier.padding(top = 28.dp),
@@ -746,6 +975,70 @@ private fun SettingsScreen(
             providers = providers,
             modifier = Modifier.padding(top = 28.dp),
         )
+    }
+}
+
+@Composable
+private fun AuraSessionSettingsCard(
+    providers: ClientProviderBundle,
+    onLoggedOut: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var username by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(providers) {
+        runCatching { username = providers.aura?.me()?.username }
+    }
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surface,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Aura 登录", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(
+                    text = username?.let { "已登录 $it" } ?: "正在读取账号…",
+                    modifier = Modifier.padding(top = 4.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                error?.let {
+                    Text(
+                        text = it,
+                        modifier = Modifier.padding(top = 4.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+            TextButton(
+                enabled = !busy,
+                onClick = {
+                    busy = true
+                    error = null
+                    scope.launch {
+                        try {
+                            providers.aura?.logout()
+                            onLoggedOut()
+                        } catch (exception: Exception) {
+                            error = exception.message ?: "退出登录失败"
+                        } finally {
+                            busy = false
+                        }
+                    }
+                },
+            ) {
+                Text(if (busy) "退出中…" else "退出")
+            }
+        }
     }
 }
 

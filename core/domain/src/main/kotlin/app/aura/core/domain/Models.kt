@@ -2,7 +2,8 @@ package app.aura.core.domain
 
 enum class ContentSource {
     Jm,
-    Bika
+    Bika,
+    Copy
 }
 
 data class ComicSummary(

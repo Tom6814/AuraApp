@@ -473,7 +473,7 @@ ctx.ui.registerPage({
 2. 设置页不能写死，需要设置贡献点；
 3. 首页不能写死，需要 section 编排；
 4. 阅读器不能写死按钮，需要 action registry；
-5. 数据源不能只枚举 `jm/bika`，需要 source registry；
+5. 数据源不能只枚举 `jm/bika/copy`，需要 source registry；
 6. AI 工具不能写死数组，需要 tool registry；
 7. 主题不能只支持 light/dark，需要 theme tokens；
 8. 下载器不能只认识内置章节格式，需要 download artifact 抽象；

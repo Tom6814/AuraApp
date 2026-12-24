@@ -22,6 +22,9 @@ import app.aura.core.domain.ReadingHistory
 import app.aura.core.domain.UpstreamAccountState
 import app.aura.core.provider.local.bika.BikaApiClient
 import app.aura.core.provider.local.bika.BikaCatalogProvider
+import app.aura.core.provider.local.copy.CopyApiClient
+import app.aura.core.provider.local.copy.CopyCatalogProvider
+import app.aura.core.provider.local.copy.signIn
 import app.aura.core.provider.local.jm.JmApiClient
 import app.aura.core.provider.local.jm.JmCatalogProvider
 import app.aura.core.provider.local.jm.JmNovelProvider
@@ -38,6 +41,8 @@ class LocalProviderFactory(
         tokenProvider = { credentialStore.token(ContentSource.Bika) },
     ),
     private val jmNovelProvider: JmNovelProvider = JmNovelProvider(jmApiClient),
+    private val copyApiClient: CopyApiClient = CopyApiClient(),
+    private val copyCatalogProvider: CopyCatalogProvider = CopyCatalogProvider(copyApiClient),
 ) {
     fun create(): ClientProviderBundle {
         return object : ClientProviderBundle {
@@ -57,6 +62,7 @@ class LocalProviderFactory(
             return when (source) {
                 ContentSource.Jm -> jmCatalogProvider.search(query, page)
                 ContentSource.Bika -> bikaCatalogProvider.search(query, page)
+                ContentSource.Copy -> copyCatalogProvider.search(query, page)
             }
         }
 
@@ -64,6 +70,7 @@ class LocalProviderFactory(
             return when (source) {
                 ContentSource.Jm -> jmCatalogProvider.comic(id)
                 ContentSource.Bika -> bikaCatalogProvider.comic(id)
+                ContentSource.Copy -> copyCatalogProvider.comic(id)
             }
         }
 
@@ -71,6 +78,7 @@ class LocalProviderFactory(
             return when (source) {
                 ContentSource.Jm -> jmCatalogProvider.chapter(id)
                 ContentSource.Bika -> bikaCatalogProvider.chapter(id)
+                ContentSource.Copy -> copyCatalogProvider.chapter(id)
             }
         }
     }
@@ -80,6 +88,7 @@ class LocalProviderFactory(
             return when (source) {
                 ContentSource.Jm -> jmNovelProvider.list(page)
                 ContentSource.Bika -> notImplemented("Bika novels")
+                ContentSource.Copy -> notImplemented("Copy novels")
             }
         }
 
@@ -87,6 +96,7 @@ class LocalProviderFactory(
             return when (source) {
                 ContentSource.Jm -> jmNovelProvider.search(query, page)
                 ContentSource.Bika -> notImplemented("Bika novels")
+                ContentSource.Copy -> notImplemented("Copy novels")
             }
         }
 
@@ -94,6 +104,7 @@ class LocalProviderFactory(
             return when (source) {
                 ContentSource.Jm -> jmNovelProvider.novel(id)
                 ContentSource.Bika -> notImplemented("Bika novels")
+                ContentSource.Copy -> notImplemented("Copy novels")
             }
         }
 
@@ -101,6 +112,7 @@ class LocalProviderFactory(
             return when (source) {
                 ContentSource.Jm -> jmNovelProvider.chapter(id, language)
                 ContentSource.Bika -> notImplemented("Bika novels")
+                ContentSource.Copy -> notImplemented("Copy novels")
             }
         }
     }
@@ -115,7 +127,7 @@ class LocalProviderFactory(
                 maskedUsername = username?.let { name ->
                     if (name.length <= 2) "${name.first()}*" else "${name.first()}***${name.last()}"
                 },
-                accountRequired = source == ContentSource.Bika,
+                accountRequired = source != ContentSource.Jm,
                 canFavorite = linked,
                 canComment = linked,
                 canCheckin = linked,
@@ -134,6 +146,10 @@ class LocalProviderFactory(
                         session.cookies.forEach { (name, value) -> put(name, value) }
                     }.toString()
                     credentialStore.saveSession(source, credentials.username, encodedCookies)
+                }
+                ContentSource.Copy -> {
+                    val token = copyApiClient.signIn(credentials.username, credentials.password)
+                    credentialStore.saveSession(source, credentials.username, token)
                 }
             }
             return state(source)
