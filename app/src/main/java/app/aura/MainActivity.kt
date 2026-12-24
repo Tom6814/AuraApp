@@ -88,15 +88,18 @@ class MainActivity : ComponentActivity() {
             ?.let { value -> runCatching { AuraThemeMode.valueOf(value) }.getOrNull() }
             ?: AuraThemeMode.System
         val storedDynamicColor = preferences.getBoolean("dynamic_color", false)
+        val storedCustomPrimaryColor = preferences.getLong("theme_custom_primary", 0xFF8F5541)
 
         setContent {
             var themePreset by remember { mutableStateOf(storedThemePreset) }
             var themeMode by remember { mutableStateOf(storedThemeMode) }
             var dynamicColor by remember { mutableStateOf(storedDynamicColor) }
+            var customPrimaryColor by remember { mutableStateOf(storedCustomPrimaryColor) }
             AuraAppTheme(
                 preset = themePreset,
                 themeMode = themeMode,
                 dynamicColor = dynamicColor,
+                customPrimaryColor = customPrimaryColor,
             ) {
                 AuraRoot(
                     initialAgeConfirmed = ageConfirmed,
@@ -114,6 +117,7 @@ class MainActivity : ComponentActivity() {
                     themePreset = themePreset,
                     themeMode = themeMode,
                     dynamicColor = dynamicColor,
+                    customPrimaryColor = customPrimaryColor,
                     onThemePresetChanged = { preset ->
                         themePreset = preset
                         preferences.edit().putString("theme_preset", preset.name).apply()
@@ -125,6 +129,10 @@ class MainActivity : ComponentActivity() {
                     onDynamicColorChanged = { enabled ->
                         dynamicColor = enabled
                         preferences.edit().putBoolean("dynamic_color", enabled).apply()
+                    },
+                    onCustomPrimaryColorChanged = { color ->
+                        customPrimaryColor = color
+                        preferences.edit().putLong("theme_custom_primary", color).apply()
                     },
                 )
             }
@@ -150,9 +158,11 @@ fun AuraRoot(
     themePreset: AuraThemePreset,
     themeMode: AuraThemeMode,
     dynamicColor: Boolean,
+    customPrimaryColor: Long,
     onThemePresetChanged: (AuraThemePreset) -> Unit,
     onThemeModeChanged: (AuraThemeMode) -> Unit,
     onDynamicColorChanged: (Boolean) -> Unit,
+    onCustomPrimaryColorChanged: (Long) -> Unit,
 ) {
     var ageConfirmed by remember { mutableStateOf(initialAgeConfirmed) }
     var selectedMode by remember { mutableStateOf(initialMode) }
@@ -262,9 +272,11 @@ fun AuraRoot(
                     themePreset = themePreset,
                     themeMode = themeMode,
                     dynamicColor = dynamicColor,
+                    customPrimaryColor = customPrimaryColor,
                     onThemePresetChanged = onThemePresetChanged,
                     onThemeModeChanged = onThemeModeChanged,
                     onDynamicColorChanged = onDynamicColorChanged,
+                    onCustomPrimaryColorChanged = onCustomPrimaryColorChanged,
                 )
             }
         }
@@ -726,9 +738,11 @@ private fun HomeScreen(
     themePreset: AuraThemePreset,
     themeMode: AuraThemeMode,
     dynamicColor: Boolean,
+    customPrimaryColor: Long,
     onThemePresetChanged: (AuraThemePreset) -> Unit,
     onThemeModeChanged: (AuraThemeMode) -> Unit,
     onDynamicColorChanged: (Boolean) -> Unit,
+    onCustomPrimaryColorChanged: (Long) -> Unit,
 ) {
     var selectedTab by remember { mutableStateOf(HomeTab.Browse) }
     var readerActive by remember { mutableStateOf(false) }
@@ -799,9 +813,11 @@ private fun HomeScreen(
                     themePreset = themePreset,
                     themeMode = themeMode,
                     dynamicColor = dynamicColor,
+                    customPrimaryColor = customPrimaryColor,
                     onThemePresetChanged = onThemePresetChanged,
                     onThemeModeChanged = onThemeModeChanged,
                     onDynamicColorChanged = onDynamicColorChanged,
+                    onCustomPrimaryColorChanged = onCustomPrimaryColorChanged,
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(horizontal = 24.dp),
@@ -923,9 +939,11 @@ private fun SettingsScreen(
     themePreset: AuraThemePreset,
     themeMode: AuraThemeMode,
     dynamicColor: Boolean,
+    customPrimaryColor: Long,
     onThemePresetChanged: (AuraThemePreset) -> Unit,
     onThemeModeChanged: (AuraThemeMode) -> Unit,
     onDynamicColorChanged: (Boolean) -> Unit,
+    onCustomPrimaryColorChanged: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -974,9 +992,11 @@ private fun SettingsScreen(
             preset = themePreset,
             themeMode = themeMode,
             dynamicColor = dynamicColor,
+            customPrimaryColor = customPrimaryColor,
             onPresetChanged = onThemePresetChanged,
             onThemeModeChanged = onThemeModeChanged,
             onDynamicColorChanged = onDynamicColorChanged,
+            onCustomPrimaryColorChanged = onCustomPrimaryColorChanged,
             modifier = Modifier.padding(top = 28.dp),
         )
         Text(
@@ -1023,9 +1043,11 @@ private fun ThemeSettingsSection(
     preset: AuraThemePreset,
     themeMode: AuraThemeMode,
     dynamicColor: Boolean,
+    customPrimaryColor: Long,
     onPresetChanged: (AuraThemePreset) -> Unit,
     onThemeModeChanged: (AuraThemeMode) -> Unit,
     onDynamicColorChanged: (Boolean) -> Unit,
+    onCustomPrimaryColorChanged: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier) {
@@ -1089,7 +1111,7 @@ private fun ThemeSettingsSection(
                     modifier = Modifier.padding(top = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    AuraThemePreset.entries.forEach { item ->
+                    AuraThemePreset.entries.filter { it != AuraThemePreset.Custom }.forEach { item ->
                         ThemePresetCard(
                             preset = item,
                             selected = preset == item,
@@ -1099,8 +1121,122 @@ private fun ThemeSettingsSection(
                         )
                     }
                 }
+                Text(
+                    text = "自定义主色",
+                    modifier = Modifier.padding(top = 16.dp),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = "点一个颜色就会生成完整的浅色/深色皮肤。",
+                    modifier = Modifier.padding(top = 3.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(
+                    modifier = Modifier.padding(top = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    listOf(
+                        0xFF8F5541,
+                        0xFF99465F,
+                        0xFF5C7446,
+                        0xFF486A8A,
+                        0xFF6E579C,
+                        0xFF9A6A2F,
+                        0xFF2F7470,
+                        0xFF535862,
+                    ).forEach { color ->
+                        CustomColorDot(
+                            color = color,
+                            selected = preset == AuraThemePreset.Custom && customPrimaryColor == color,
+                            enabled = !dynamicColor,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                onCustomPrimaryColorChanged(color)
+                                onPresetChanged(AuraThemePreset.Custom)
+                            },
+                        )
+                    }
+                }
+                var customHex by remember(customPrimaryColor) {
+                    mutableStateOf("%06X".format(customPrimaryColor and 0xFFFFFF))
+                }
+                var customHexError by remember { mutableStateOf(false) }
+                Row(
+                    modifier = Modifier.padding(top = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedTextField(
+                        value = customHex,
+                        onValueChange = { value ->
+                            customHex = value.removePrefix("#").take(6).uppercase()
+                            customHexError = false
+                        },
+                        modifier = Modifier.weight(1f),
+                        enabled = !dynamicColor,
+                        singleLine = true,
+                        label = { Text("十六进制颜色") },
+                        prefix = { Text("#") },
+                        isError = customHexError,
+                        supportingText = {
+                            if (customHexError) {
+                                Text("请输入 6 位颜色，例如 6E579C")
+                            }
+                        },
+                    )
+                    TextButton(
+                        onClick = {
+                            val color = customHex.toLongOrNull(16)
+                            if (color == null || customHex.length != 6) {
+                                customHexError = true
+                            } else {
+                                onCustomPrimaryColorChanged(0xFF000000 or color)
+                                onPresetChanged(AuraThemePreset.Custom)
+                            }
+                        },
+                        enabled = !dynamicColor,
+                        modifier = Modifier.padding(start = 8.dp),
+                    ) {
+                        Text("应用")
+                    }
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun CustomColorDot(
+    color: Long,
+    selected: Boolean,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier,
+        shape = CircleShape,
+        color = Color.Transparent,
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(2.dp)
+                .size(28.dp)
+                .border(
+                    width = if (selected) 2.dp else 1.dp,
+                    color = if (enabled && selected) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.outlineVariant
+                    },
+                    shape = CircleShape,
+                )
+                .padding(4.dp)
+                .background(Color(color).copy(alpha = if (enabled) 1f else 0.45f), CircleShape),
+        )
     }
 }
 

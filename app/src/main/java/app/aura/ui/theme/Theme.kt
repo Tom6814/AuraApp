@@ -22,6 +22,7 @@ enum class AuraThemePreset(val label: String, val swatch: Long) {
     Rose("蔷薇", 0xFF99465F),
     Matcha("抹茶", 0xFF5C7446),
     Mist("雾蓝", 0xFF486A8A),
+    Custom("自定义", 0xFF8F5541),
 }
 
 private val LightColors = lightColorScheme(
@@ -79,6 +80,7 @@ fun AuraAppTheme(
     preset: AuraThemePreset = AuraThemePreset.Paper,
     themeMode: AuraThemeMode = AuraThemeMode.System,
     dynamicColor: Boolean = false,
+    customPrimaryColor: Long = 0xFF8F5541,
     content: @Composable () -> Unit,
 ) {
     val systemDark = isSystemInDarkTheme()
@@ -98,7 +100,7 @@ fun AuraAppTheme(
     val colorScheme = if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         baseScheme
     } else {
-        applyPreset(baseScheme, preset, darkTheme)
+        applyPreset(baseScheme, preset, darkTheme, customPrimaryColor)
     }
 
     MaterialTheme(
@@ -111,6 +113,7 @@ private fun applyPreset(
     base: androidx.compose.material3.ColorScheme,
     preset: AuraThemePreset,
     darkTheme: Boolean,
+    customPrimaryColor: Long,
 ): androidx.compose.material3.ColorScheme {
     return when (preset) {
         AuraThemePreset.Paper -> base
@@ -228,5 +231,62 @@ private fun applyPreset(
                 outlineVariant = Color(0xFFCFD8DF),
             )
         }
+        AuraThemePreset.Custom -> customScheme(base, Color(customPrimaryColor), darkTheme)
     }
+}
+
+private fun customScheme(
+    base: androidx.compose.material3.ColorScheme,
+    seed: Color,
+    darkTheme: Boolean,
+): androidx.compose.material3.ColorScheme {
+    return if (darkTheme) {
+        base.copy(
+            primary = blend(seed, Color.White, 0.48f),
+            onPrimary = blend(seed, Color.Black, 0.68f),
+            primaryContainer = blend(seed, Color.Black, 0.34f),
+            onPrimaryContainer = blend(seed, Color.White, 0.82f),
+            secondary = blend(seed, Color(0xFFC8C0BA), 0.42f),
+            secondaryContainer = blend(seed, Color.Black, 0.55f),
+            onSecondaryContainer = blend(seed, Color.White, 0.82f),
+            tertiary = blend(seed, Color(0xFFD6C5A5), 0.38f),
+            tertiaryContainer = blend(seed, Color(0xFF4B3D2C), 0.52f),
+            onTertiaryContainer = blend(seed, Color.White, 0.78f),
+            background = blend(seed, Color(0xFF111111), 0.10f),
+            surface = blend(seed, Color(0xFF1B1B1B), 0.10f),
+            surfaceVariant = blend(seed, Color(0xFF4A4440), 0.28f),
+            onSurfaceVariant = blend(seed, Color.White, 0.72f),
+            outline = blend(seed, Color(0xFF958980), 0.30f),
+            outlineVariant = blend(seed, Color(0xFF4A4440), 0.28f),
+        )
+    } else {
+        base.copy(
+            primary = seed,
+            onPrimary = Color(0xFFFFFAF7),
+            primaryContainer = blend(seed, Color.White, 0.24f),
+            onPrimaryContainer = blend(seed, Color.Black, 0.52f),
+            secondary = blend(seed, Color(0xFF74665D), 0.48f),
+            secondaryContainer = blend(seed, Color.White, 0.28f),
+            onSecondaryContainer = blend(seed, Color.Black, 0.55f),
+            tertiary = blend(seed, Color(0xFF75644B), 0.42f),
+            tertiaryContainer = blend(seed, Color(0xFFF1E3C9), 0.30f),
+            onTertiaryContainer = blend(seed, Color.Black, 0.56f),
+            background = blend(seed, Color(0xFFFFFCF8), 0.08f),
+            surface = blend(seed, Color.White, 0.05f),
+            surfaceVariant = blend(seed, Color.White, 0.20f),
+            onSurfaceVariant = blend(seed, Color(0xFF5D514B), 0.38f),
+            outline = blend(seed, Color(0xFF948177), 0.35f),
+            outlineVariant = blend(seed, Color.White, 0.34f),
+        )
+    }
+}
+
+private fun blend(color: Color, toward: Color, colorFraction: Float): Color {
+    val fraction = colorFraction.coerceIn(0f, 1f)
+    return Color(
+        red = color.red * fraction + toward.red * (1f - fraction),
+        green = color.green * fraction + toward.green * (1f - fraction),
+        blue = color.blue * fraction + toward.blue * (1f - fraction),
+        alpha = 1f,
+    )
 }

@@ -52,7 +52,7 @@ class AndroidCatalogCacheStore(
     override suspend fun invalidatePrefix(prefix: String) = withContext(Dispatchers.IO) {
         directory.listFiles { file -> file.extension == "json" }.orEmpty().forEach { file ->
             val key = runCatching { JSONObject(file.readText()).optString("key") }.getOrDefault("")
-            if (key.startsWith(prefix)) {
+            if (key.isBlank() || key.startsWith(prefix)) {
                 file.delete()
             }
         }
