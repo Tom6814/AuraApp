@@ -1213,6 +1213,20 @@ private fun LayoutSettingsSection(modifier: Modifier = Modifier) {
                 onCheckedChange = { LayoutConfig.setDetailHideDescription(context, it) },
             )
         }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "隐藏详情页评论区",
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.bodyLarge,
+            )
+            Switch(
+                checked = LayoutConfig.detailHideComments.value,
+                onCheckedChange = { LayoutConfig.setDetailHideComments(context, it) },
+            )
+        }
         val hiddenSections = LayoutConfig.homeHiddenSections.value
         if (hiddenSections.isNotEmpty()) {
             Text(

@@ -2095,8 +2095,15 @@ private fun ComicReaderScreen(
                         color = Color(0x59FFF4EA),
                     ) {
                         Text(
-                            text = chapter?.title?.ifBlank { null }
-                                ?: chapterSummary.title.ifBlank { "第 ${chapterSummary.index + 1} 话" },
+                            text = run {
+                                val summaryTitle = chapterSummary.title
+                                val detailTitle = chapter?.title.orEmpty()
+                                when {
+                                    summaryTitle.isNotBlank() && summaryTitle != comic.title -> summaryTitle
+                                    detailTitle.isNotBlank() && detailTitle != comic.title -> detailTitle
+                                    else -> "第 ${chapterSummary.index + 1} 话"
+                                }
+                            },
                             modifier = Modifier.padding(vertical = 11.dp, horizontal = 8.dp),
                             color = Color(0xFFFFF3EA),
                             style = MaterialTheme.typography.labelLarge,
