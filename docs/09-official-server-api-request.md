@@ -103,9 +103,10 @@ GET /api/client/auth/me
 要求：
 
 - access token 可用于 `Authorization: Bearer ...`；
-- refresh token 只用于刷新；
+- refresh token 只用于刷新，必须旋转刷新且服务端只存哈希/不可逆派生值；
 - logout 可撤销当前设备；
-- 未来最好能查看/撤销多个登录设备；
+- 登录请求允许附带非敏感设备信息（设备名、平台、App 版本、客户端生成 deviceId）；
+- 未来最好能查看/撤销多个登录设备，但第一版只需要撤销当前设备；
 - 不要只在 `Set-Cookie` 中隐式返回会话。
 
 ### 3.3 下载任务列表
@@ -162,6 +163,8 @@ GET /api/client/sync/history?since=0
 POST /api/client/sync/history/batch
 ```
 
+唯一键第一版采用 `(source, comicId)`，表示“这部作品的最新阅读位置”；item 内仍包含当前 `chapterId` 和 `pageIndex`。
+
 批量写入项：
 
 ```json
@@ -174,12 +177,13 @@ POST /api/client/sync/history/batch
       "chapterId": "...",
       "pageIndex": 12,
       "progress": 0.6,
-      "updatedAt": 1798090000,
-      "deleted": false
+      "updatedAt": 1798090000
     }
   ]
 }
 ```
+
+第一版客户端不发送 `deleted`；未来如支持删除，再使用 tombstone。冲突规则采用 last-write-wins by `updatedAt`，服务端必须返回最终状态。
 
 返回需要明确每条是否成功，以及服务端最终状态：
 
@@ -203,7 +207,7 @@ GET /api/client/sync/reader-settings
 PUT /api/client/sync/reader-settings
 ```
 
-需要包含版本或更新时间，用于冲突处理：
+需要包含版本或更新时间，用于冲突处理。第一版采用客户端全量提交、服务端字段白名单校验，不做复杂 partial merge：
 
 ```json
 {
@@ -259,10 +263,10 @@ GET /api/client/ai/tools
 ### 5.2 工具调用
 
 ```http
-POST /api/client/ai/tools/{toolName}
+POST /api/mcp
 ```
 
-或者继续沿用现有 MCP `/api/mcp`，但需要补充：
+客户端同意 MCP 作为唯一实际执行面，`/api/client/ai/tools` 只做移动友好的只读投影，避免两套协议漂移。需要补充：
 
 - 工具清单版本；
 - 读写分类；
@@ -347,6 +351,7 @@ POST /api/client/telemetry/events
 
 原则：
 
+- 第一版不做客户端主动 telemetry 上报；manifest 初期可返回 `telemetry:false`；
 - 默认只统计匿名聚合事件；
 - 不上传漫画标题、搜索词、API Key、账号密码、阅读页内容；
 - 提供关闭开关；
