@@ -3,6 +3,7 @@ package app.aura.core.provider.local
 interface CatalogCacheStore {
     suspend fun get(key: String, ttlMillis: Long, nowEpochMillis: Long): String?
     suspend fun put(key: String, value: String, nowEpochMillis: Long)
+    suspend fun invalidatePrefix(prefix: String) {}
 }
 
 class InMemoryCatalogCacheStore : CatalogCacheStore {
@@ -21,5 +22,9 @@ class InMemoryCatalogCacheStore : CatalogCacheStore {
 
     override suspend fun put(key: String, value: String, nowEpochMillis: Long) {
         entries[key] = Entry(value, nowEpochMillis)
+    }
+
+    override suspend fun invalidatePrefix(prefix: String) {
+        entries.keys.filter { it.startsWith(prefix) }.forEach(entries::remove)
     }
 }

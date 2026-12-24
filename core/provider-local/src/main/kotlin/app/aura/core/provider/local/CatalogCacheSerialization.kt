@@ -3,6 +3,7 @@ package app.aura.core.provider.local
 import app.aura.core.domain.ChapterDetail
 import app.aura.core.domain.ChapterPage
 import app.aura.core.domain.ChapterSummary
+import app.aura.core.domain.ComicComment
 import app.aura.core.domain.ComicDetail
 import app.aura.core.domain.ComicSummary
 import app.aura.core.domain.ContentSource
@@ -65,6 +66,7 @@ fun encodeComicDetail(detail: ComicDetail): String {
         put("summary", encodeComicSummary(detail.summary))
         put("description", detail.description.orEmpty())
         put("chapters", JsonArray(detail.chapters.map(::encodeChapterSummary)))
+        detail.isFavorite?.let { put("isFavorite", it) }
     }.toString()
 }
 
@@ -75,6 +77,44 @@ fun decodeComicDetail(text: String): ComicDetail? {
         summary = summary,
         description = root.string("description").ifBlank { null },
         chapters = (root["chapters"] as? JsonArray)?.mapNotNull(::decodeChapterSummary).orEmpty(),
+        isFavorite = root.bool("isFavorite"),
+    )
+}
+
+fun encodeCommentPage(result: PagedResult<ComicComment>): String {
+    return buildJsonObject {
+        put("page", result.page)
+        put("hasMore", result.hasMore)
+        put("items", JsonArray(result.items.map { comment ->
+            buildJsonObject {
+                put("id", comment.id)
+                put("author", comment.author)
+                put("content", comment.content)
+                comment.createdAt?.let { put("createdAt", it) }
+                put("likes", comment.likes)
+                put("replyCount", comment.replyCount)
+            }
+        }))
+    }.toString()
+}
+
+fun decodeCommentPage(text: String): PagedResult<ComicComment>? {
+    val root = runCatching { Json.parseToJsonElement(text) as? JsonObject }.getOrNull() ?: return null
+    val items = (root["items"] as? JsonArray)?.mapNotNull { element ->
+        val obj = element as? JsonObject ?: return@mapNotNull null
+        ComicComment(
+            id = obj.string("id"),
+            author = obj.string("author"),
+            content = obj.string("content"),
+            createdAt = obj.string("createdAt").ifBlank { null },
+            likes = obj.int("likes") ?: 0,
+            replyCount = obj.int("replyCount") ?: 0,
+        )
+    } ?: return null
+    return PagedResult(
+        items = items,
+        page = root.int("page") ?: 1,
+        hasMore = root.bool("hasMore") ?: false,
     )
 }
 

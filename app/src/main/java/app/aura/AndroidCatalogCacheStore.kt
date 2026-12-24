@@ -34,6 +34,7 @@ class AndroidCatalogCacheStore(
         val temp = file.parentFile?.resolve(file.name + ".tmp") ?: return@withContext
         val payload = JSONObject()
             .put("writtenAt", nowEpochMillis)
+            .put("key", key)
             .put("value", value)
             .toString()
         runCatching {
@@ -47,6 +48,15 @@ class AndroidCatalogCacheStore(
     }
 
     private fun fileFor(key: String) = directory.resolve(sha256(key) + ".json")
+
+    override suspend fun invalidatePrefix(prefix: String) = withContext(Dispatchers.IO) {
+        directory.listFiles { file -> file.extension == "json" }.orEmpty().forEach { file ->
+            val key = runCatching { JSONObject(file.readText()).optString("key") }.getOrDefault("")
+            if (key.startsWith(prefix)) {
+                file.delete()
+            }
+        }
+    }
 
     private fun pruneIfNeeded() {
         val files = directory.listFiles { file -> file.extension == "json" } ?: return

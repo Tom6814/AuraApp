@@ -3,6 +3,7 @@ package app.aura.core.provider.local.jm
 import app.aura.core.domain.ChapterDetail
 import app.aura.core.domain.ChapterPage
 import app.aura.core.domain.ChapterSummary
+import app.aura.core.domain.ComicComment
 import app.aura.core.domain.ComicDetail
 import app.aura.core.domain.ComicSummary
 import app.aura.core.domain.ContentSource
@@ -76,13 +77,14 @@ class JmCatalogProvider(
         return PagedResult(items = items, page = page, hasMore = items.isNotEmpty())
     }
 
-    suspend fun comic(id: String): ComicDetail {
+    suspend fun comic(id: String, cookies: Map<String, String> = emptyMap()): ComicDetail {
         val root = getJson(
             "/album",
             listOf(
                 "comicName" to "",
                 "id" to id,
             ),
+            cookies,
         )
         val summary = comicSummary(root) ?: ComicSummary(
             id = id,
@@ -108,7 +110,84 @@ class JmCatalogProvider(
             summary = summary,
             description = root.string("description").ifBlank { null },
             chapters = chapters,
+            isFavorite = root.boolean("is_favorite"),
         )
+    }
+
+    suspend fun favorites(page: Int, cookies: Map<String, String>): PagedResult<ComicSummary> {
+        val root = getJson(
+            "/favorite",
+            listOf(
+                "page" to page.coerceAtLeast(1).toString(),
+                "folder_id" to "0",
+                "o" to "mr",
+            ),
+            cookies,
+        )
+        val items = root.listContent().mapNotNull(::comicSummary)
+        val pages = root.intValue("pages") ?: 1
+        return PagedResult(items = items, page = page, hasMore = page < pages)
+    }
+
+    suspend fun toggleFavorite(id: String, cookies: Map<String, String>): Boolean {
+        val root = getJson(
+            path = "/favorite",
+            query = emptyList(),
+            form = listOf("aid" to id),
+            cookies = cookies,
+        )
+        val explicit = root.boolean("is_favorite")
+        if (explicit != null) {
+            return explicit
+        }
+        return when (root.string("type").lowercase()) {
+            "add", "added", "favorite", "fav", "on", "1", "true" -> true
+            "del", "delete", "removed", "remove", "unfavorite", "off", "0", "false" -> false
+            else -> true
+        }
+    }
+
+    suspend fun comments(id: String, page: Int): PagedResult<ComicComment> {
+        val root = getJson(
+            "/forum",
+            listOf(
+                "mode" to "manhua",
+                "aid" to id,
+                "page" to page.coerceAtLeast(1).toString(),
+            ),
+        )
+        val items = root.array("list").mapNotNull { element ->
+            val obj = element.asObject() ?: return@mapNotNull null
+            val cid = obj.string("CID")
+            if (cid.isBlank()) {
+                return@mapNotNull null
+            }
+            ComicComment(
+                id = cid,
+                author = obj.string("nickname").ifBlank { obj.string("username") },
+                content = obj.string("content"),
+                createdAt = obj.string("addtime").ifBlank { null },
+                likes = obj.intValue("likes") ?: 0,
+                replyCount = obj.array("replys").size,
+            )
+        }
+        val total = root.intValue("total") ?: root.intValue("total_items") ?: 0
+        return PagedResult(
+            items = items,
+            page = page,
+            hasMore = items.isNotEmpty() && (total <= 0 || page * items.size < total),
+        )
+    }
+
+    suspend fun postComment(id: String, content: String, replyTo: String?, cookies: Map<String, String>) {
+        val form = mutableListOf(
+            "comment" to content,
+            "aid" to id,
+        )
+        if (!replyTo.isNullOrBlank()) {
+            form += "comment_id" to replyTo
+        }
+        getJson("/comment", emptyList(), form, cookies)
     }
 
     suspend fun chapter(id: String): ChapterDetail {
@@ -151,13 +230,36 @@ class JmCatalogProvider(
         )
     }
 
-    private suspend fun getJson(path: String, query: List<Pair<String, String>>): JsonObject {
-        return getElement(path, query).asObject()
+    private suspend fun getJson(
+        path: String,
+        query: List<Pair<String, String>>,
+        cookies: Map<String, String> = emptyMap(),
+    ): JsonObject {
+        return getElement(path, query, cookies = cookies).asObject()
             ?: throw JmUpstreamException("unexpected JM response shape")
     }
 
-    private suspend fun getElement(path: String, query: List<Pair<String, String>>): JsonElement {
-        val bytes = apiClient.get(path, query)
+    private suspend fun getJson(
+        path: String,
+        query: List<Pair<String, String>>,
+        form: List<Pair<String, String>>,
+        cookies: Map<String, String>,
+    ): JsonObject {
+        return getElement(path, query, form, cookies).asObject()
+            ?: throw JmUpstreamException("unexpected JM response shape")
+    }
+
+    private suspend fun getElement(
+        path: String,
+        query: List<Pair<String, String>>,
+        form: List<Pair<String, String>> = emptyList(),
+        cookies: Map<String, String> = emptyMap(),
+    ): JsonElement {
+        val bytes = if (form.isEmpty()) {
+            apiClient.get(path, query, cookies)
+        } else {
+            apiClient.post(path, form, cookies)
+        }
         return Json.parseToJsonElement(bytes.decodeToString())
     }
 
@@ -215,6 +317,22 @@ class JmCatalogProvider(
 
     private fun JsonElement.long(name: String): Long? {
         return (asObject()?.get(name) as? JsonPrimitive)?.longOrNull
+    }
+
+    private fun JsonElement.boolean(name: String): Boolean? {
+        val primitive = (asObject()?.get(name)) as? JsonPrimitive ?: return null
+        return primitive.contentOrNull?.let { value ->
+            when (value.lowercase()) {
+                "true", "1" -> true
+                "false", "0" -> false
+                else -> null
+            }
+        }
+    }
+
+    private fun JsonElement.intValue(name: String): Int? {
+        val primitive = (asObject()?.get(name)) as? JsonPrimitive ?: return null
+        return primitive.intOrNull ?: primitive.contentOrNull?.toIntOrNull()
     }
 
     private fun JsonElement.author(name: String): String {

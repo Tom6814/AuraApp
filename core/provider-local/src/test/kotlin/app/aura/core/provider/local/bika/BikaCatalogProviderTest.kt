@@ -114,6 +114,32 @@ class BikaCatalogProviderTest {
         assertEquals("/comics/comic-1/order/1/pages?page=1", server.takeRequest().path)
     }
 
+
+    @Test
+    fun parsesCommentsAndTogglesFavorite() = runBlocking {
+        server.enqueueJson(
+            """
+            {"code":200,"message":"success","data":{"comments":{"total":1,"docs":[{
+              "_id":"comment-1","content":"评论内容","created_at":"2026-01-01","likesCount":2,"commentsCount":1,
+              "_user":{"name":"哔咔读者"}
+            }]}}}
+            """.trimIndent(),
+        )
+        server.enqueueJson("""{"code":200,"message":"success","data":{"action":"favourite"}}""")
+        server.enqueueJson("""{"code":200,"message":"success","data":{"comic":{"isFavourite":true}}}""")
+        val provider = BikaCatalogProvider(apiClient = testClient(), tokenProvider = { "token" })
+
+        val comments = provider.comments("comic-1", 1)
+        assertEquals("comment-1", comments.items[0].id)
+        assertEquals("哔咔读者", comments.items[0].author)
+        assertEquals(2, comments.items[0].likes)
+        assertTrue(provider.toggleFavorite("comic-1"))
+
+        assertEquals("/comics/comic-1/comments?page=1", server.takeRequest().path)
+        assertEquals("/comics/comic-1/favourite", server.takeRequest().path)
+        assertEquals("/comics/comic-1", server.takeRequest().path)
+    }
+
     private fun testClient(): BikaApiClient {
         return BikaApiClient(
             apiBaseUrls = listOf(server.url("/")),

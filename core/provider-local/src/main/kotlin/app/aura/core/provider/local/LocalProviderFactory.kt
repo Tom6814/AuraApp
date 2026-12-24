@@ -6,6 +6,7 @@ import app.aura.core.domain.ChapterDetail
 import app.aura.core.domain.CheckinResult
 import app.aura.core.domain.ClientMode
 import app.aura.core.domain.ClientProviderBundle
+import app.aura.core.domain.ComicComment
 import app.aura.core.domain.ComicDetail
 import app.aura.core.domain.ComicSummary
 import app.aura.core.domain.ContentSource
@@ -29,7 +30,11 @@ import app.aura.core.provider.local.copy.signIn
 import app.aura.core.provider.local.jm.JmApiClient
 import app.aura.core.provider.local.jm.JmCatalogProvider
 import app.aura.core.provider.local.jm.JmNovelProvider
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 class LocalProviderFactory(
@@ -43,7 +48,10 @@ class LocalProviderFactory(
     ),
     private val jmNovelProvider: JmNovelProvider = JmNovelProvider(jmApiClient),
     private val copyApiClient: CopyApiClient = CopyApiClient(),
-    private val copyCatalogProvider: CopyCatalogProvider = CopyCatalogProvider(copyApiClient),
+    private val copyCatalogProvider: CopyCatalogProvider = CopyCatalogProvider(
+        apiClient = copyApiClient,
+        tokenProvider = { credentialStore.token(ContentSource.Copy) },
+    ),
     private val catalogCacheStore: CatalogCacheStore = InMemoryCatalogCacheStore(),
     private val libraryStore: LocalLibraryStore = InMemoryLocalLibraryStore(),
     private val nowEpochMillis: () -> Long = System::currentTimeMillis,
@@ -94,14 +102,28 @@ class LocalProviderFactory(
         }
 
         override suspend fun comic(source: ContentSource, id: String): ComicDetail {
-            val key = "comic:${source.name}:$id"
+            val authScope = if (credentialStore.token(source).isNullOrBlank()) "guest" else "auth"
+            val key = "comic:$authScope:${source.name}:$id"
             cacheGet(key, DETAIL_CACHE_TTL_MILLIS)?.let(::decodeComicDetail)?.let { return it }
             val result = when (source) {
-                ContentSource.Jm -> jmCatalogProvider.comic(id)
+                ContentSource.Jm -> jmCatalogProvider.comic(id, jmCookies())
                 ContentSource.Bika -> bikaCatalogProvider.comic(id)
                 ContentSource.Copy -> copyCatalogProvider.comic(id)
             }
             cachePut(key, encodeComicDetail(result))
+            return result
+        }
+
+        override suspend fun comments(source: ContentSource, id: String, page: Int): PagedResult<ComicComment> {
+            val safePage = page.coerceAtLeast(1)
+            val key = "comments:${source.name}:$id:$safePage"
+            cacheGet(key, COMMENT_CACHE_TTL_MILLIS)?.let(::decodeCommentPage)?.let { return it }
+            val result = when (source) {
+                ContentSource.Jm -> jmCatalogProvider.comments(id, safePage)
+                ContentSource.Bika -> bikaCatalogProvider.comments(id, safePage)
+                ContentSource.Copy -> copyCatalogProvider.comments(id, safePage)
+            }
+            cachePut(key, encodeCommentPage(result))
             return result
         }
 
@@ -203,11 +225,33 @@ class LocalProviderFactory(
         }
 
         override suspend fun favorites(source: ContentSource, page: Int): PagedResult<ComicSummary> {
-            notImplemented("local favorites")
+            val safePage = page.coerceAtLeast(1)
+            return when (source) {
+                ContentSource.Jm -> jmCatalogProvider.favorites(safePage, requireJmCookies())
+                ContentSource.Bika -> bikaCatalogProvider.favorites(safePage)
+                ContentSource.Copy -> copyCatalogProvider.favorites(safePage)
+            }
         }
 
         override suspend fun setFavorite(source: ContentSource, id: String, favorite: Boolean) {
-            notImplemented("local favorite write")
+            when (source) {
+                ContentSource.Jm -> jmCatalogProvider.toggleFavorite(id, requireJmCookies())
+                ContentSource.Bika -> bikaCatalogProvider.toggleFavorite(id)
+                ContentSource.Copy -> copyCatalogProvider.setFavorite(id, favorite)
+            }
+            catalogCacheStore.invalidatePrefix("comic:guest:${source.name}:$id")
+            catalogCacheStore.invalidatePrefix("comic:auth:${source.name}:$id")
+        }
+
+        override suspend fun postComment(source: ContentSource, id: String, content: String, replyTo: String?) {
+            val normalized = content.trim()
+            require(normalized.isNotEmpty()) { "评论内容不能为空" }
+            when (source) {
+                ContentSource.Jm -> jmCatalogProvider.postComment(id, normalized, replyTo, requireJmCookies())
+                ContentSource.Bika -> bikaCatalogProvider.postComment(id, normalized, replyTo)
+                ContentSource.Copy -> notImplemented("Copy comment write")
+            }
+            catalogCacheStore.invalidatePrefix("comments:${source.name}:$id:")
         }
 
         override suspend fun checkin(source: ContentSource): CheckinResult {
@@ -229,6 +273,22 @@ class LocalProviderFactory(
         }
     }
 
+    private suspend fun jmCookies(): Map<String, String> {
+        val token = credentialStore.token(ContentSource.Jm) ?: return emptyMap()
+        val obj = runCatching { Json.parseToJsonElement(token) as? JsonObject }.getOrNull() ?: return emptyMap()
+        return obj.entries.mapNotNull { (name, value) ->
+            value.jsonPrimitive.contentOrNull?.let { name to it }
+        }.toMap()
+    }
+
+    private suspend fun requireJmCookies(): Map<String, String> {
+        val cookies = jmCookies()
+        if (cookies.isEmpty()) {
+            throw IllegalStateException("请先登录 JM 账号")
+        }
+        return cookies
+    }
+
     private fun notImplemented(feature: String): Nothing {
         throw UnsupportedOperationException("$feature is not implemented yet")
     }
@@ -238,5 +298,6 @@ class LocalProviderFactory(
         const val SEARCH_CACHE_TTL_MILLIS = 10L * 60L * 1000L
         const val DETAIL_CACHE_TTL_MILLIS = 12L * 60L * 60L * 1000L
         const val CHAPTER_CACHE_TTL_MILLIS = 24L * 60L * 60L * 1000L
+        const val COMMENT_CACHE_TTL_MILLIS = 5L * 60L * 1000L
     }
 }

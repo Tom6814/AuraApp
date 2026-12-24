@@ -19,12 +19,20 @@ class CopyApiClient(
     private val baseUrls: List<HttpUrl> = defaultBaseUrls(),
     private val httpClient: OkHttpClient = defaultHttpClient(),
 ) {
-    suspend fun get(path: String, query: List<Pair<String, String>> = emptyList()): JsonObject {
-        return request("GET", path, query, emptyList())
+    suspend fun get(
+        path: String,
+        query: List<Pair<String, String>> = emptyList(),
+        token: String? = null,
+    ): JsonObject {
+        return request("GET", path, query, emptyList(), token)
     }
 
-    suspend fun postForm(path: String, form: List<Pair<String, String>>): JsonObject {
-        return request("POST", path, emptyList(), form)
+    suspend fun postForm(path: String, form: List<Pair<String, String>>, token: String? = null): JsonObject {
+        return request("POST", path, emptyList(), form, token)
+    }
+
+    suspend fun deleteForm(path: String, form: List<Pair<String, String>>, token: String? = null): JsonObject {
+        return request("DELETE", path, emptyList(), form, token)
     }
 
     private suspend fun request(
@@ -32,11 +40,12 @@ class CopyApiClient(
         path: String,
         query: List<Pair<String, String>>,
         form: List<Pair<String, String>>,
+        token: String?,
     ): JsonObject = withContext(Dispatchers.IO) {
         var lastError: Exception = CopyUpstreamException("all Copy API domains failed")
         for (baseUrl in baseUrls) {
             try {
-                return@withContext execute(baseUrl, method, path, query, form, appFallback = false)
+                return@withContext execute(baseUrl, method, path, query, form, token, appFallback = false)
             } catch (error: Exception) {
                 lastError = CopyUpstreamException("${baseUrl.host}: ${error.message}", error)
             }
@@ -50,6 +59,7 @@ class CopyApiClient(
         path: String,
         query: List<Pair<String, String>>,
         form: List<Pair<String, String>>,
+        token: String?,
         appFallback: Boolean,
     ): JsonObject {
         val urlBuilder = baseUrl.newBuilder().encodedPath(baseUrl.encodedPath.trimEnd('/') + path)
@@ -62,6 +72,9 @@ class CopyApiClient(
             .header("region", "0")
             .header("webp", "0")
             .header("platform", "1")
+        if (!token.isNullOrBlank()) {
+            requestBuilder.header("authorization", "Token $token")
+        }
         if (appFallback) {
             requestBuilder
                 .header("x-requested-with", "com.manga2020.app")
@@ -84,6 +97,12 @@ class CopyApiClient(
                     .build()
                 requestBuilder.post(body)
             }
+            "DELETE" -> {
+                val body = FormBody.Builder()
+                    .apply { form.forEach { (name, value) -> add(name, value) } }
+                    .build()
+                requestBuilder.delete(body)
+            }
             else -> throw IllegalArgumentException("unsupported method: $method")
         }
         val request = requestBuilder.build()
@@ -97,7 +116,7 @@ class CopyApiClient(
             if (code != 200) {
                 val message = root["message"]?.jsonPrimitive?.content ?: "Copy upstream error"
                 if (!appFallback && isAntiPiracy(message)) {
-                    return execute(baseUrl, method, path, query, form, appFallback = true)
+                    return execute(baseUrl, method, path, query, form, token, appFallback = true)
                 }
                 throw CopyUpstreamException(message)
             }

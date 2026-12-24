@@ -3,6 +3,7 @@ package app.aura.core.provider.local.copy
 import app.aura.core.domain.ChapterDetail
 import app.aura.core.domain.ChapterPage
 import app.aura.core.domain.ChapterSummary
+import app.aura.core.domain.ComicComment
 import app.aura.core.domain.ComicDetail
 import app.aura.core.domain.ComicSummary
 import app.aura.core.domain.ContentSource
@@ -17,7 +18,9 @@ import kotlinx.serialization.json.intOrNull
 
 class CopyCatalogProvider(
     private val apiClient: CopyApiClient = CopyApiClient(),
+    private val tokenProvider: suspend () -> String? = { null },
 ) {
+    private val comicUuidCache = java.util.concurrent.ConcurrentHashMap<String, String>()
     suspend fun home(): List<HomeSection> {
         val root = apiClient.get("/h5/homeIndex", listOf("platform" to "1"))
         val sections = mutableListOf<HomeSection>()
@@ -52,8 +55,17 @@ class CopyCatalogProvider(
     }
 
     suspend fun comic(id: String): ComicDetail {
-        val raw = apiClient.get("/comic2/$id", listOf("platform" to "1"))
+        val token = tokenProvider()
+        val raw = apiClient.get("/comic2/$id", listOf("platform" to "1"), token)
         val comicObject = raw.obj("comic") ?: raw
+        comicObject.string("uuid").takeIf { it.isNotBlank() }?.let { comicUuidCache[id] = it }
+        val collect = if (token.isNullOrBlank()) {
+            ""
+        } else {
+            runCatching {
+                apiClient.get("/comic2/$id/query", listOf("platform" to "1"), token).string("collect")
+            }.getOrNull().orEmpty()
+        }
         val groups = groups(raw["groups"] ?: comicObject["groups"])
         val chapters = mutableListOf<ChapterSummary>()
         val seen = mutableSetOf<String>()
@@ -96,6 +108,89 @@ class CopyCatalogProvider(
             summary = summary,
             description = comicObject.string("brief").ifBlank { null },
             chapters = chapters,
+            isFavorite = if (token.isNullOrBlank()) null else collect.isNotBlank(),
+        )
+    }
+
+    suspend fun favorites(page: Int): PagedResult<ComicSummary> {
+        val safePage = page.coerceAtLeast(1)
+        val root = apiClient.get(
+            "/member/collect/comics",
+            listOf(
+                "limit" to PAGE_SIZE.toString(),
+                "offset" to ((safePage - 1) * PAGE_SIZE).toString(),
+                "platform" to "1",
+            ),
+            tokenProvider(),
+        )
+        val items = root.array("list").mapNotNull(::homeComicSummary)
+        return PagedResult(items = items, page = safePage, hasMore = items.size >= PAGE_SIZE)
+    }
+
+    suspend fun setFavorite(id: String, favorite: Boolean) {
+        val token = tokenProvider()
+        if (token.isNullOrBlank()) {
+            throw CopyUpstreamException("请先登录拷贝账号")
+        }
+        val uuid = comicUuid(id, token)
+        val collect = if (token.isNullOrBlank()) {
+            ""
+        } else {
+            runCatching {
+                apiClient.get("/comic2/$id/query", listOf("platform" to "1"), token).string("collect")
+            }.getOrNull().orEmpty()
+        }
+        if (favorite && collect.isBlank()) {
+            apiClient.postForm(
+                "/member/collect/comic",
+                listOf(
+                    "comic_id" to uuid,
+                    "is_collect" to "1",
+                ),
+                token,
+            )
+        } else if (!favorite && collect.isNotBlank()) {
+            apiClient.deleteForm(
+                "/member/collect/comics",
+                listOf("ids" to collect),
+                token,
+            )
+        }
+    }
+
+    suspend fun comments(id: String, page: Int): PagedResult<ComicComment> {
+        val safePage = page.coerceAtLeast(1)
+        val uuid = comicUuid(id, tokenProvider())
+        val root = apiClient.get(
+            "/comments",
+            listOf(
+                "comic_id" to uuid,
+                "reply_id" to "",
+                "limit" to PAGE_SIZE.toString(),
+                "offset" to ((safePage - 1) * PAGE_SIZE).toString(),
+                "platform" to "1",
+            ),
+        )
+        val items = root.array("list").mapNotNull { element ->
+            val obj = element.asObject() ?: return@mapNotNull null
+            val commentId = obj.string("id")
+            if (commentId.isBlank()) {
+                return@mapNotNull null
+            }
+            ComicComment(
+                id = commentId,
+                author = obj.string("user_name").ifBlank { "拷贝用户" },
+                content = obj.string("comment"),
+                createdAt = obj.string("create_at").ifBlank { null },
+                likes = 0,
+                replyCount = obj.intValue("count") ?: 0,
+            )
+        }
+        val total = root.intValue("total") ?: 0
+        return PagedResult(
+            items = items,
+            page = safePage,
+            hasMore = items.isNotEmpty() && (total <= 0 || safePage * PAGE_SIZE < total),
         )
     }
 
@@ -136,6 +231,18 @@ class CopyCatalogProvider(
                 ChapterPage(index = index, imageUrl = url)
             },
         )
+    }
+
+    private suspend fun comicUuid(id: String, token: String?): String {
+        comicUuidCache[id]?.let { return it }
+        val raw = apiClient.get("/comic2/$id", listOf("platform" to "1"), token)
+        val comicObject = raw.obj("comic") ?: raw
+        val uuid = comicObject.string("uuid")
+        if (uuid.isBlank()) {
+            throw CopyUpstreamException("拷贝漫画 uuid 暂时取不到")
+        }
+        comicUuidCache[id] = uuid
+        return uuid
     }
 
     private fun comicSummary(element: JsonElement): ComicSummary? {
@@ -192,6 +299,11 @@ class CopyCatalogProvider(
     }
 
     private fun JsonElement.asObject(): JsonObject? = this as? JsonObject
+
+    private fun JsonElement.intValue(name: String): Int? {
+        val primitive = (asObject()?.get(name)) as? JsonPrimitive ?: return null
+        return primitive.intOrNull ?: primitive.contentOrNull?.toIntOrNull()
+    }
 
     private fun JsonElement.intOrNull(): Int? = (this as? JsonPrimitive)?.intOrNull
 

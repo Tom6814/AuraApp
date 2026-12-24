@@ -140,6 +140,33 @@ class CopyCatalogProviderTest {
         assertTrue(retry.getHeader("User-Agent").orEmpty().contains("iDOKit/1.0.0"))
     }
 
+
+    @Test
+    fun resolvesUuidAndParsesComments() = runBlocking {
+        server.enqueueJson(
+            """
+            {"code":200,"message":"ok","results":{"comic":{"uuid":"uuid-1","path_word":"copy-comic","name":"拷贝漫画"}}}
+            """.trimIndent(),
+        )
+        server.enqueueJson(
+            """
+            {"code":200,"message":"ok","results":{"total":1,"list":[{
+              "id":28513,"user_name":"拷贝读者","comment":"评论内容","create_at":"2026-11-29 12:40:56","count":2
+            }]}}
+            """.trimIndent(),
+        )
+        val provider = CopyCatalogProvider(apiClient = testClient())
+
+        val comments = provider.comments("copy-comic", 1)
+
+        assertEquals("28513", comments.items[0].id)
+        assertEquals("拷贝读者", comments.items[0].author)
+        assertEquals("评论内容", comments.items[0].content)
+        assertEquals(2, comments.items[0].replyCount)
+        assertEquals("/api/v3/comic2/copy-comic?platform=1", server.takeRequest().path)
+        assertEquals("/api/v3/comments?comic_id=uuid-1&reply_id=&limit=18&offset=0&platform=1", server.takeRequest().path)
+    }
+
     private fun testClient(): CopyApiClient {
         return CopyApiClient(baseUrls = listOf(server.url("/api/v3")))
     }

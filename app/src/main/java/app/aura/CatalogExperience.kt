@@ -71,6 +71,7 @@ import androidx.compose.ui.unit.dp
 import app.aura.core.domain.ChapterDetail
 import app.aura.core.domain.ChapterSummary
 import app.aura.core.domain.ClientProviderBundle
+import app.aura.core.domain.ComicComment
 import app.aura.core.domain.ComicDetail
 import app.aura.core.domain.ComicSummary
 import app.aura.core.domain.ContentSource
@@ -512,17 +513,37 @@ private fun ComicDetailScreen(
     var detail by remember(comic.source, comic.id) { mutableStateOf<ComicDetail?>(null) }
     var loading by remember(comic.source, comic.id) { mutableStateOf(true) }
     var error by remember(comic.source, comic.id) { mutableStateOf<String?>(null) }
+    var favorite by remember(comic.source, comic.id) { mutableStateOf(false) }
+    var favoriteReady by remember(comic.source, comic.id) { mutableStateOf(false) }
+    var favoriteBusy by remember(comic.source, comic.id) { mutableStateOf(false) }
+    var interactionError by remember(comic.source, comic.id) { mutableStateOf<String?>(null) }
+    var comments by remember(comic.source, comic.id) { mutableStateOf<List<ComicComment>>(emptyList()) }
+    var commentsLoading by remember(comic.source, comic.id) { mutableStateOf(true) }
+    var commentDraft by remember(comic.source, comic.id) { mutableStateOf("") }
+    var commentBusy by remember(comic.source, comic.id) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     LaunchedEffect(comic.source, comic.id) {
         loading = true
         error = null
         try {
-            detail = providers.catalog.comic(comic.source, comic.id)
+            val loadedDetail = providers.catalog.comic(comic.source, comic.id)
+            detail = loadedDetail
+            favorite = loadedDetail.isFavorite ?: false
+            favoriteReady = loadedDetail.isFavorite != null
         } catch (exception: Exception) {
             error = exception.message ?: "详情加载失败"
         } finally {
             loading = false
         }
+    }
+
+    LaunchedEffect(comic.source, comic.id) {
+        commentsLoading = true
+        comments = runCatching {
+            providers.catalog.comments(comic.source, comic.id, 1).items
+        }.getOrDefault(emptyList())
+        commentsLoading = false
     }
 
     Column(modifier = modifier.fillMaxSize()) {
@@ -592,6 +613,59 @@ private fun ComicDetailScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                    Row(
+                        modifier = Modifier.padding(top = 18.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Button(
+                            onClick = {
+                                if (!favoriteBusy) {
+                                    scope.launch {
+                                        favoriteBusy = true
+                                        interactionError = null
+                                        try {
+                                            providers.account.setFavorite(comic.source, comic.id, !favorite)
+                                            favorite = !favorite
+                                            favoriteReady = true
+                                            detail = detail?.copy(isFavorite = favorite)
+                                        } catch (exception: Exception) {
+                                            interactionError = exception.message ?: "收藏操作失败"
+                                        } finally {
+                                            favoriteBusy = false
+                                        }
+                                    }
+                                }
+                            },
+                            shape = RoundedCornerShape(16.dp),
+                        ) {
+                            Text(
+                                when {
+                                    favoriteBusy -> "处理中…"
+                                    favorite -> "已收藏"
+                                    favoriteReady -> "收藏"
+                                    else -> "收藏"
+                                },
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                        ) {
+                            Text(
+                                text = "评论 ${comments.size}",
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                        }
+                    }
+                    interactionError?.let { message ->
+                        Text(
+                            text = message,
+                            modifier = Modifier.padding(top = 8.dp),
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
                     Text(
                         text = "章节",
                         modifier = Modifier.padding(top = 24.dp),
@@ -622,6 +696,110 @@ private fun ComicDetailScreen(
                                     color = MaterialTheme.colorScheme.primary,
                                     style = MaterialTheme.typography.labelLarge,
                                 )
+                            }
+                        }
+                    }
+                    Text(
+                        text = "评论",
+                        modifier = Modifier.padding(top = 26.dp),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    OutlinedTextField(
+                        value = commentDraft,
+                        onValueChange = { commentDraft = it },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 10.dp),
+                        placeholder = { Text("写下你的想法") },
+                        minLines = 2,
+                        maxLines = 4,
+                        shape = RoundedCornerShape(18.dp),
+                    )
+                    Button(
+                        onClick = {
+                            if (!commentBusy && commentDraft.isNotBlank()) {
+                                scope.launch {
+                                    commentBusy = true
+                                    interactionError = null
+                                    try {
+                                        providers.account.postComment(comic.source, comic.id, commentDraft)
+                                        commentDraft = ""
+                                        comments = providers.catalog.comments(comic.source, comic.id, 1).items
+                                    } catch (exception: Exception) {
+                                        interactionError = exception.message ?: "评论发送失败"
+                                    } finally {
+                                        commentBusy = false
+                                    }
+                                }
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 10.dp),
+                        shape = RoundedCornerShape(16.dp),
+                    ) {
+                        Text(if (commentBusy) "发送中…" else "发送评论")
+                    }
+                    when {
+                        commentsLoading -> Text(
+                            text = "评论加载中…",
+                            modifier = Modifier.padding(top = 14.dp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        comments.isEmpty() -> Text(
+                            text = "还没有评论，或者这个数据源暂时取不到评论。",
+                            modifier = Modifier.padding(top = 14.dp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        else -> comments.take(12).forEach { comment ->
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 10.dp),
+                                shape = RoundedCornerShape(18.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                tonalElevation = 1.dp,
+                            ) {
+                                Column(modifier = Modifier.padding(14.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = comment.author,
+                                            modifier = Modifier.weight(1f),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                        val createdAt = comment.createdAt
+                                        if (!createdAt.isNullOrBlank()) {
+                                            Text(
+                                                text = createdAt,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = comment.content,
+                                        modifier = Modifier.padding(top = 7.dp),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                    )
+                                    if (comment.likes > 0 || comment.replyCount > 0) {
+                                        Text(
+                                            text = buildString {
+                                                if (comment.likes > 0) append("赞 ${comment.likes}")
+                                                if (comment.likes > 0 && comment.replyCount > 0) append(" · ")
+                                                if (comment.replyCount > 0) append("回复 ${comment.replyCount}")
+                                            },
+                                            modifier = Modifier.padding(top = 7.dp),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

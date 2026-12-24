@@ -157,6 +157,34 @@ class JmCatalogProviderTest {
         assertTrue(request.body.readUtf8().contains("username=user"))
     }
 
+
+    @Test
+    fun parsesCommentsAndPostsFavoriteWithCookies() = runBlocking {
+        server.enqueueJsonData(
+            """
+            {"list":[{"CID":"c1","nickname":"读者","content":"好看","likes":"3","addtime":"Dec 08, 2026"}],"total":1}
+            """.trimIndent(),
+            FIXED_EPOCH,
+        )
+        server.enqueueJsonData("""{"type":"add"}""", FIXED_EPOCH)
+        val provider = JmCatalogProvider(testClient())
+        val cookies = mapOf("AVS" to "session")
+
+        val comments = provider.comments("123", 1)
+        assertEquals(1, comments.items.size)
+        assertEquals("c1", comments.items[0].id)
+        assertEquals("读者", comments.items[0].author)
+        assertEquals("好看", comments.items[0].content)
+        assertEquals(3, comments.items[0].likes)
+        assertTrue(provider.toggleFavorite("123", cookies))
+
+        assertEquals("/forum?mode=manhua&aid=123&page=1", server.takeRequest().path)
+        val favoriteRequest = server.takeRequest()
+        assertEquals("POST", favoriteRequest.method)
+        assertEquals("AVS=session", favoriteRequest.getHeader("Cookie"))
+        assertTrue(favoriteRequest.body.readUtf8().contains("aid=123"))
+    }
+
     private fun testClient(): JmApiClient {
         return JmApiClient(
             apiBaseUrls = listOf(server.url("/")),

@@ -5,6 +5,7 @@ interface CatalogProvider {
     suspend fun home(source: ContentSource): List<HomeSection>
     suspend fun search(source: ContentSource, query: String, page: Int): PagedResult<ComicSummary>
     suspend fun comic(source: ContentSource, id: String): ComicDetail
+    suspend fun comments(source: ContentSource, id: String, page: Int): PagedResult<ComicComment>
     suspend fun chapter(source: ContentSource, id: String): ChapterDetail
 }
 
@@ -30,6 +31,7 @@ interface AccountProvider {
     suspend fun unbind(source: ContentSource)
     suspend fun favorites(source: ContentSource, page: Int): PagedResult<ComicSummary>
     suspend fun setFavorite(source: ContentSource, id: String, favorite: Boolean)
+    suspend fun postComment(source: ContentSource, id: String, content: String, replyTo: String? = null)
     suspend fun checkin(source: ContentSource): CheckinResult
 }
 

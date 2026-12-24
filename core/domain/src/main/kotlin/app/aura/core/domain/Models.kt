@@ -25,6 +25,16 @@ data class ComicDetail(
     val summary: ComicSummary,
     val description: String? = null,
     val chapters: List<ChapterSummary> = emptyList(),
+    val isFavorite: Boolean? = null,
+)
+
+data class ComicComment(
+    val id: String,
+    val author: String,
+    val content: String,
+    val createdAt: String? = null,
+    val likes: Int = 0,
+    val replyCount: Int = 0,
 )
 
 data class ChapterSummary(

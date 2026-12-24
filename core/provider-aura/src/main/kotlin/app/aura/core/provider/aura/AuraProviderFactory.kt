@@ -11,6 +11,7 @@ import app.aura.core.domain.CheckinResult
 import app.aura.core.domain.ClientManifest
 import app.aura.core.domain.ClientMode
 import app.aura.core.domain.ClientProviderBundle
+import app.aura.core.domain.ComicComment
 import app.aura.core.domain.ComicDetail
 import app.aura.core.domain.ComicSummary
 import app.aura.core.domain.ContentSource
@@ -76,6 +77,10 @@ class AuraProviderFactory(
             return delegate.comic(source, id)
         }
 
+        override suspend fun comments(source: ContentSource, id: String, page: Int): PagedResult<ComicComment> {
+            return delegate.comments(source, id, page)
+        }
+
         override suspend fun chapter(source: ContentSource, id: String): ChapterDetail {
             return delegate.chapter(source, id)
         }
@@ -101,6 +106,10 @@ class AuraProviderFactory(
 
         override suspend fun setFavorite(source: ContentSource, id: String, favorite: Boolean) {
             notImplemented("server-proxied upstream favorite write")
+        }
+
+        override suspend fun postComment(source: ContentSource, id: String, content: String, replyTo: String?) {
+            notImplemented("server-proxied upstream comment write")
         }
 
         override suspend fun checkin(source: ContentSource): CheckinResult {

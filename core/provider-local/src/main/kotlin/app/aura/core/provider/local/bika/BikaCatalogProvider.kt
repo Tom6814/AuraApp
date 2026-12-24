@@ -1,6 +1,7 @@
 package app.aura.core.provider.local.bika
 
 import app.aura.core.domain.ChapterDetail
+import app.aura.core.domain.ComicComment
 import app.aura.core.domain.ChapterPage
 import app.aura.core.domain.ChapterSummary
 import app.aura.core.domain.ComicDetail
@@ -107,7 +108,76 @@ class BikaCatalogProvider(
             summary = summary,
             description = comic.string("description").ifBlank { null },
             chapters = chapters,
+            isFavorite = comic.boolean("isFavourite"),
         )
+    }
+
+    suspend fun favorites(page: Int): PagedResult<ComicSummary> {
+        val data = apiClient.get(
+            "/users/favourite",
+            query = listOf("s" to "dd", "page" to page.coerceAtLeast(1).toString()),
+            token = tokenProvider(),
+        ).asObject() ?: throw BikaUpstreamException("哔咔收藏响应格式错误")
+        val items = data.pointerArray("comics", "docs").mapNotNull(::comicSummary)
+        val totalPages = data.pointer("comics", "pages")?.intValue() ?: 1
+        return PagedResult(items = items, page = page, hasMore = page < totalPages)
+    }
+
+    suspend fun toggleFavorite(id: String): Boolean {
+        val token = tokenProvider()
+        if (token.isNullOrBlank()) {
+            throw BikaAuthException("请先登录哔咔账号")
+        }
+        val result = apiClient.post("/comics/$id/favourite", body = buildJsonObject {}, token = token).asObject()
+        val inferred = result?.string("action")?.let { it == "favourite" } ?: true
+        return runCatching {
+            val data = apiClient.get("/comics/$id", token = token).asObject()
+            val comic = (data?.get("comic") as? JsonObject) ?: data
+            comic?.boolean("isFavourite")
+        }.getOrNull() ?: inferred
+    }
+
+    suspend fun comments(id: String, page: Int): PagedResult<ComicComment> {
+        val data = apiClient.get(
+            "/comics/$id/comments",
+            query = listOf("page" to page.coerceAtLeast(1).toString()),
+            token = tokenProvider(),
+        ).asObject() ?: throw BikaUpstreamException("哔咔评论响应格式错误")
+        val items = data.pointerArray("comments", "docs").mapNotNull { element ->
+            val obj = element.asObject() ?: return@mapNotNull null
+            val user = obj["user"] as? JsonObject ?: obj["_user"] as? JsonObject ?: JsonObject(emptyMap())
+            val idValue = obj.string("_id").ifBlank { obj.string("id") }
+            if (idValue.isBlank()) {
+                return@mapNotNull null
+            }
+            ComicComment(
+                id = idValue,
+                author = user.string("name").ifBlank { "哔咔用户" },
+                content = obj.string("content"),
+                createdAt = obj.string("created_at").ifBlank { null },
+                likes = obj.intValue("likesCount") ?: 0,
+                replyCount = obj.intValue("commentsCount") ?: obj.intValue("totalComments") ?: 0,
+            )
+        }
+        val total = data.pointer("comments", "total")?.intValue() ?: 0
+        return PagedResult(
+            items = items,
+            page = page,
+            hasMore = items.isNotEmpty() && (total <= 0 || page * items.size < total),
+        )
+    }
+
+    suspend fun postComment(id: String, content: String, replyTo: String?) {
+        val token = tokenProvider()
+        if (token.isNullOrBlank()) {
+            throw BikaAuthException("请先登录哔咔账号")
+        }
+        val body = buildJsonObject { put("content", content) }
+        if (replyTo.isNullOrBlank()) {
+            apiClient.post("/comics/$id/comments", body = body, token = token)
+        } else {
+            apiClient.post("/comments/$replyTo", body = body, token = token)
+        }
     }
 
     suspend fun chapter(id: String): ChapterDetail {
@@ -244,6 +314,22 @@ class BikaCatalogProvider(
 
     private fun JsonElement.pointerArray(vararg names: String): List<JsonElement> {
         return (pointer(*names) as? JsonArray)?.toList().orEmpty()
+    }
+
+    private fun JsonElement.boolean(name: String): Boolean? {
+        val primitive = (asObject()?.get(name)) as? JsonPrimitive ?: return null
+        return primitive.contentOrNull?.let { value ->
+            when (value.lowercase()) {
+                "true", "1" -> true
+                "false", "0" -> false
+                else -> null
+            }
+        }
+    }
+
+    private fun JsonElement.intValue(name: String): Int? {
+        val primitive = (asObject()?.get(name)) as? JsonPrimitive ?: return null
+        return primitive.intOrNull ?: primitive.contentOrNull?.toIntOrNull()
     }
 
     private fun JsonElement.author(name: String): String {
