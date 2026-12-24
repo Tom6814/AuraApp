@@ -200,60 +200,68 @@ private fun CatalogBrowseScreen(
         }
     }
 
-    Column(modifier = modifier.fillMaxSize()) {
-        Card(
-            shape = RoundedCornerShape(26.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        ) {
-            Column(modifier = Modifier.padding(14.dp)) {
-                OutlinedTextField(
-                    value = state.query,
-                    onValueChange = { state.query = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    shape = RoundedCornerShape(20.dp),
-                    label = { Text("搜索漫画、作者或标签") },
-                )
-                Row(
-                    modifier = Modifier.padding(top = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    SourceChoice(
-                        title = "JM",
-                        selected = state.source == ContentSource.Jm,
-                        modifier = Modifier.weight(1f),
-                        onClick = { state.source = ContentSource.Jm },
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(2),
+        modifier = modifier.fillMaxSize(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        contentPadding = PaddingValues(bottom = 18.dp),
+    ) {
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Card(
+                shape = RoundedCornerShape(26.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    OutlinedTextField(
+                        value = state.query,
+                        onValueChange = { state.query = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        shape = RoundedCornerShape(20.dp),
+                        label = { Text("搜索漫画、作者或标签") },
                     )
-                    SourceChoice(
-                        title = "哔咔",
-                        selected = state.source == ContentSource.Bika,
-                        modifier = Modifier.weight(1f),
-                        onClick = { state.source = ContentSource.Bika },
-                    )
-                    SourceChoice(
-                        title = "拷贝",
-                        selected = state.source == ContentSource.Copy,
-                        modifier = Modifier.weight(1f),
-                        onClick = { state.source = ContentSource.Copy },
-                    )
-                }
-                Button(
-                    onClick = { search() },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 10.dp),
-                    shape = RoundedCornerShape(16.dp),
-                ) {
-                    Text("搜索")
-                }
-                Row(
-                    modifier = Modifier.padding(top = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    listOf("全彩", "汉化", "同人").forEach { suggestion ->
-                        SmallActionPill(text = suggestion) {
-                            state.query = suggestion
-                            search()
+                    Row(
+                        modifier = Modifier.padding(top = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        SourceChoice(
+                            title = "JM",
+                            selected = state.source == ContentSource.Jm,
+                            modifier = Modifier.weight(1f),
+                            onClick = { state.source = ContentSource.Jm },
+                        )
+                        SourceChoice(
+                            title = "哔咔",
+                            selected = state.source == ContentSource.Bika,
+                            modifier = Modifier.weight(1f),
+                            onClick = { state.source = ContentSource.Bika },
+                        )
+                        SourceChoice(
+                            title = "拷贝",
+                            selected = state.source == ContentSource.Copy,
+                            modifier = Modifier.weight(1f),
+                            onClick = { state.source = ContentSource.Copy },
+                        )
+                    }
+                    Button(
+                        onClick = { search() },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 10.dp),
+                        shape = RoundedCornerShape(16.dp),
+                    ) {
+                        Text("搜索")
+                    }
+                    Row(
+                        modifier = Modifier.padding(top = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        listOf("全彩", "汉化", "同人").forEach { suggestion ->
+                            SmallActionPill(text = suggestion) {
+                                state.query = suggestion
+                                search()
+                            }
                         }
                     }
                 }
@@ -261,26 +269,27 @@ private fun CatalogBrowseScreen(
         }
 
         state.error?.let { message ->
-            Text(
-                text = message,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 12.dp),
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodyMedium,
-            )
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Text(
+                    text = message,
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
         }
 
         when {
-            state.loading -> LoadingBlock(modifier = Modifier.fillMaxSize())
-            state.results.isNotEmpty() -> LazyVerticalGrid(
-                columns = GridCells.Fixed(2),
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(top = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
+            state.loading -> {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    LoadingBlock(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(420.dp),
+                    )
+                }
+            }
+            state.results.isNotEmpty() -> {
                 items(state.results, key = { "${it.source}:${it.id}" }) { comic ->
                     ComicResultCard(
                         comic = comic,
@@ -292,25 +301,35 @@ private fun CatalogBrowseScreen(
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         TextButton(
                             onClick = { search(loadMore = true) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(bottom = 16.dp),
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text("加载更多")
                         }
                     }
                 }
             }
-            state.searched -> EmptyBlock(
-                title = "没有找到结果",
-                body = "换个关键词，或者切换到另一个数据源试试。",
-                modifier = Modifier.fillMaxSize(),
-            )
-            else -> EmptyBlock(
-                title = "先搜一部想看的作品",
-                body = "第一版直连搜索已经接上；阅读链路会从结果一路进入章节。",
-                modifier = Modifier.fillMaxSize(),
-            )
+            state.searched -> {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    EmptyBlock(
+                        title = "没有找到结果",
+                        body = "换个关键词，或者切换到另一个数据源试试。",
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(420.dp),
+                    )
+                }
+            }
+            else -> {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    EmptyBlock(
+                        title = "先搜一部想看的作品",
+                        body = "第一版直连搜索已经接上；阅读链路会从结果一路进入章节。",
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(420.dp),
+                    )
+                }
+            }
         }
     }
 }

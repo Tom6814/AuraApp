@@ -687,12 +687,6 @@ private fun HomeScreen(
             .fillMaxSize()
             .then(if (immersiveReader) Modifier else Modifier.systemBarsPadding()),
     ) {
-        if (!immersiveReader) {
-            MainTopBar(
-                mode = mode,
-                tab = selectedTab,
-            )
-        }
         Box(modifier = Modifier.weight(1f)) {
             when (selectedTab) {
                 HomeTab.Browse -> CatalogExperience(
@@ -757,51 +751,6 @@ private fun HomeScreen(
                     )
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun MainTopBar(
-    mode: ClientMode,
-    tab: HomeTab,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 18.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Image(
-            painter = painterResource(R.drawable.ic_launcher),
-            contentDescription = "Aura 图标",
-            modifier = Modifier
-                .size(42.dp)
-                .clip(RoundedCornerShape(13.dp)),
-        )
-        Column(modifier = Modifier.padding(start = 12.dp).weight(1f)) {
-            Text(
-                text = tab.label,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-            )
-            Text(
-                text = if (mode == ClientMode.Aura) "Aura 同步已启用" else "本地直连模式",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Surface(
-            shape = RoundedCornerShape(50),
-            color = MaterialTheme.colorScheme.primaryContainer,
-        ) {
-            Text(
-                text = if (mode == ClientMode.Aura) "Aura" else "本地",
-                modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.SemiBold,
-            )
         }
     }
 }
