@@ -92,11 +92,16 @@ object AuraScriptRuntime {
             ScriptableObject.putProperty(scope, "_host_call", hostFn)
             cx.evaluateString(scope, PRELUDE, "prelude.js", 1, null)
             cx.evaluateString(scope, script, "main.js", 1, null)
-            val candidate = ScriptableObject.getProperty(scope, function)
-            if (candidate !is Function) {
-                return InvokeResult.Error("插件没有定义 $function()")
+            var candidate = ScriptableObject.getProperty(scope, function)
+            var effectiveArgument = argument
+            if (candidate !is Function && function != "onAction") {
+                candidate = ScriptableObject.getProperty(scope, "onAction")
+                effectiveArgument = function
             }
-            val result = candidate.call(cx, scope, scope, arrayOf(argument))
+            if (candidate !is Function) {
+                return InvokeResult.Error("插件没有定义 $function() 或 onAction()")
+            }
+            val result = (candidate as Function).call(cx, scope, scope, arrayOf(effectiveArgument))
             InvokeResult.Ok(if (result == org.mozilla.javascript.Undefined.instance) null else result?.toString())
         } catch (error: Throwable) {
             InvokeResult.Error(error.message ?: "脚本执行失败")

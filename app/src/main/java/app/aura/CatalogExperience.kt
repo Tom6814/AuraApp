@@ -275,11 +275,13 @@ private fun CatalogBrowseScreen(
     onOpenSearch: () -> Unit,
     onOpenComic: (ComicSummary) -> Unit,
 ) {
+    val layoutContext = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(state.source) {
         state.homeLoading = true
         state.homeError = null
         try {
             state.homeSections = providers.catalog.home(state.source)
+            LayoutConfig.recordHomeSections(layoutContext, state.homeSections.map { it.title })
         } catch (exception: Exception) {
             state.homeSections = emptyList()
             state.homeError = exception.message ?: "首页暂时加载失败"

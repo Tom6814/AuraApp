@@ -85,7 +85,7 @@ class AndroidAuraSessionStore(
     }
 }
 
-private object CredentialCipher {
+object CredentialCipher {
     private const val KEY_ALIAS = "aura_upstream_credential_key"
     private const val TRANSFORMATION = "AES/GCM/NoPadding"
     private const val IV_BYTES = 12

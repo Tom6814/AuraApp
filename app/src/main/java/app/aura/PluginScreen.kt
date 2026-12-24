@@ -1,5 +1,7 @@
 package app.aura
 
+import kotlinx.serialization.json.contentOrNull
+
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -606,6 +608,28 @@ private fun formatTime(epochMillis: Long): String {
 }
 
 
+private fun decodeScriptActions(raw: String): List<Pair<String, String>> {
+    val entries = mutableListOf<String>()
+    val parsed = runCatching {
+        val element = kotlinx.serialization.json.Json.parseToJsonElement(raw)
+        if (element is kotlinx.serialization.json.JsonArray) {
+            element.forEach { item ->
+                val value = (item as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull
+                if (!value.isNullOrBlank()) entries.add(value)
+            }
+        }
+    }
+    if (parsed.isFailure || entries.isEmpty()) {
+        entries.clear()
+        entries.addAll(raw.split(",").map { it.trim() }.filter { it.isNotEmpty() })
+    }
+    return entries.filter { it.isNotEmpty() }.map { entry ->
+        val id = entry.substringBefore("|")
+        val title = entry.substringAfter("|", id)
+        id to title
+    }
+}
+
 @Composable
 private fun ScriptPluginSection(
     plugin: InstalledPlugin,
@@ -615,10 +639,9 @@ private fun ScriptPluginSection(
 ) {
     var logText by remember(plugin.manifest.id) { mutableStateOf(host.readScriptLog(plugin.manifest.id)) }
     var running by remember { mutableStateOf(false) }
-    val actions = plugin.manifest.metadata["actions"].orEmpty()
-        .split(",")
-        .map { it.trim() }
-        .filter { it.isNotEmpty() }
+    val actions: List<Pair<String, String>> = remember(plugin.manifest.id) {
+        decodeScriptActions(plugin.manifest.metadata["actions"].orEmpty())
+    }
 
     Text(
         text = "动作",
@@ -647,7 +670,7 @@ private fun ScriptPluginSection(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else {
-                actions.forEach { action ->
+                actions.forEach { (actionId, actionTitle) ->
                     TextButton(
                         enabled = !running,
                         onClick = {
@@ -655,7 +678,7 @@ private fun ScriptPluginSection(
                                 running = true
                                 val loaded = host.loadScriptPlugin(plugin.manifest.id)
                                 if (loaded == null) {
-                                    host.appendScriptLog(plugin.manifest.id, "动作 $action：插件加载失败")
+                                    host.appendScriptLog(plugin.manifest.id, "动作 $actionTitle：插件加载失败")
                                 } else {
                                     val bridge = ScriptPluginHostBridge(
                                         appContext = context.applicationContext,
@@ -664,13 +687,13 @@ private fun ScriptPluginSection(
                                         sink = { line -> host.appendScriptLog(plugin.manifest.id, line) },
                                     )
                                     val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                                        AuraScriptRuntime.invoke(loaded.script, bridge, "onAction", action)
+                                        AuraScriptRuntime.invoke(loaded.script, bridge, actionId, null)
                                     }
                                     when (result) {
                                         is AuraScriptRuntime.InvokeResult.Ok ->
-                                            host.appendScriptLog(plugin.manifest.id, "动作 $action 完成")
+                                            host.appendScriptLog(plugin.manifest.id, "动作 $actionTitle 完成")
                                         is AuraScriptRuntime.InvokeResult.Error ->
-                                            host.appendScriptLog(plugin.manifest.id, "动作 $action 失败：${result.message}")
+                                            host.appendScriptLog(plugin.manifest.id, "动作 $actionTitle 失败：${result.message}")
                                     }
                                 }
                                 logText = host.readScriptLog(plugin.manifest.id)
@@ -678,7 +701,7 @@ private fun ScriptPluginSection(
                             }
                         },
                     ) {
-                        Text(if (running) "运行中…" else "运行：$action")
+                        Text(if (running) "运行中…" else actionTitle)
                     }
                 }
             }

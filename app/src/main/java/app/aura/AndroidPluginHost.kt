@@ -348,8 +348,17 @@ class AndroidPluginHost(
             throw IllegalArgumentException("脚本插件当前只能声明：SystemNotifications")
         }
         val actions = ((root["actions"] as? JsonArray).orEmpty())
-            .mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim() }
-            .filter { it.isNotEmpty() }
+            .mapNotNull { element ->
+                when (element) {
+                    is JsonPrimitive -> element.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }?.let { id -> "$id|$id" }
+                    is JsonObject -> {
+                        val id = element.string("id").trim()
+                        val title = element.string("title").trim().ifBlank { id }
+                        if (id.isEmpty()) null else "$id|$title"
+                    }
+                    else -> null
+                }
+            }
             .take(8)
         return ScriptPluginPackage(
             manifest = PluginManifest(
@@ -365,7 +374,7 @@ class AndroidPluginHost(
                 permissions = permissions,
                 metadata = buildMap {
                     if (actions.isNotEmpty()) {
-                        put("actions", actions.joinToString(","))
+                        put("actions", JsonArray(actions.map { JsonPrimitive(it) }).toString())
                     }
                     root.string("description").takeIf { it.isNotBlank() }?.let { put("description", it) }
                 },

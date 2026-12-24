@@ -161,6 +161,13 @@ class MainActivity : ComponentActivity() {
                         themeTick++
                         preferences.edit().putLong("theme_custom_primary", color).apply()
                     },
+                    onAiThemeChanged = {
+                        themePreset = preferences.getString("theme_preset", null)
+                            ?.let { value -> runCatching { AuraThemePreset.valueOf(value) }.getOrNull() }
+                            ?: AuraThemePreset.Paper
+                        customPrimaryColor = preferences.getLong("theme_custom_primary", customPrimaryColor)
+                        themeTick++
+                    },
                 )
             }
         }
@@ -190,6 +197,7 @@ fun AuraRoot(
     onThemeModeChanged: (AuraThemeMode) -> Unit,
     onDynamicColorChanged: (Boolean) -> Unit,
     onCustomPrimaryColorChanged: (Long) -> Unit,
+    onAiThemeChanged: () -> Unit,
 ) {
     var ageConfirmed by remember { mutableStateOf(initialAgeConfirmed) }
     var selectedMode by remember { mutableStateOf(initialMode) }
@@ -311,6 +319,7 @@ fun AuraRoot(
                     onThemeModeChanged = onThemeModeChanged,
                     onDynamicColorChanged = onDynamicColorChanged,
                     onCustomPrimaryColorChanged = onCustomPrimaryColorChanged,
+                    onAiThemeChanged = onAiThemeChanged,
                 )
             }
         }
@@ -774,6 +783,7 @@ private enum class HomeTab(
     Library("书架", R.drawable.ic_nav_library),
     Downloads("下载", R.drawable.ic_nav_download),
     Plugins("插件", R.drawable.ic_nav_plugin, inBottomBar = false),
+    Ai("AI 助手", R.drawable.ic_nav_ai, inBottomBar = false),
     Settings("设置", R.drawable.ic_nav_settings, inBottomBar = false),
 }
 
@@ -793,7 +803,9 @@ private fun HomeScreen(
     onThemeModeChanged: (AuraThemeMode) -> Unit,
     onDynamicColorChanged: (Boolean) -> Unit,
     onCustomPrimaryColorChanged: (Long) -> Unit,
+    onAiThemeChanged: () -> Unit,
 ) {
+    val context = LocalContext.current
     var selectedTab by remember { mutableStateOf(HomeTab.Browse) }
     var readerActive by remember { mutableStateOf(false) }
     var browseDepth by remember { mutableIntStateOf(1) }
@@ -873,6 +885,14 @@ private fun HomeScreen(
                         .fillMaxSize()
                         .padding(horizontal = 24.dp),
                 )
+                HomeTab.Ai -> AiChatScreen(
+                    host = remember { AndroidPluginHost(context.applicationContext) },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 24.dp),
+                    onOpenSettings = { selectedTab = HomeTab.Settings },
+                    onThemePossiblyChanged = onAiThemeChanged,
+                )
                 HomeTab.Settings -> SettingsScreen(
                     mode = mode,
                     providers = providers,
@@ -916,7 +936,7 @@ private fun HomeScreen(
                     )
                 }
                 NavigationBarItem(
-                    selected = selectedTab == HomeTab.Plugins || selectedTab == HomeTab.Settings,
+                    selected = selectedTab == HomeTab.Plugins || selectedTab == HomeTab.Settings || selectedTab == HomeTab.Ai,
                     onClick = { moreOpen = true },
                     icon = {
                         Icon(
@@ -955,7 +975,7 @@ private fun MoreSheet(
                 fontWeight = FontWeight.Bold,
             )
             Text(
-                text = "之后社区、服务器下载和 AI 助手等入口也会放在这里。",
+                text = "社区、服务器下载等更多入口也会陆续放在这里。",
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1183,8 +1203,74 @@ private fun SettingsScreen(
             providers = providers,
             modifier = Modifier.padding(top = 28.dp),
         )
+        AiSettingsSection(modifier = Modifier.padding(top = 28.dp))
         LayoutSettingsSection(modifier = Modifier.padding(top = 28.dp))
         CrashReportSection(modifier = Modifier.padding(top = 28.dp))
+    }
+}
+
+@Composable
+private fun AiSettingsSection(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    var endpoint by remember { mutableStateOf(AiSettings.endpoint(context)) }
+    var model by remember { mutableStateOf(AiSettings.model(context)) }
+    var apiKey by remember { mutableStateOf(AiSettings.apiKey(context).orEmpty()) }
+    var saved by remember { mutableStateOf(false) }
+    Column(modifier = modifier.fillMaxWidth()) {
+        Text(
+            text = "AI 助手",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+        )
+        Text(
+            text = "OpenAI 兼容接口（DeepSeek / 通义 / OpenAI 等）。Key 用系统 Keystore 加密只存本机。",
+            modifier = Modifier.padding(top = 6.dp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall,
+        )
+        OutlinedTextField(
+            value = endpoint,
+            onValueChange = { endpoint = it; saved = false },
+            modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+            label = { Text("接口地址") },
+            singleLine = true,
+        )
+        OutlinedTextField(
+            value = model,
+            onValueChange = { model = it; saved = false },
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            label = { Text("模型") },
+            singleLine = true,
+        )
+        OutlinedTextField(
+            value = apiKey,
+            onValueChange = { apiKey = it; saved = false },
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            label = { Text("API Key") },
+            singleLine = true,
+        )
+        Row(
+            modifier = Modifier.padding(top = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Button(
+                onClick = {
+                    AiSettings.save(context, endpoint, model, apiKey)
+                    saved = true
+                },
+                shape = RoundedCornerShape(14.dp),
+            ) {
+                Text("保存")
+            }
+            if (saved) {
+                Text(
+                    text = if (apiKey.isBlank()) "已保存（未配置 Key，AI 不可用）" else "已保存",
+                    modifier = Modifier.padding(start = 12.dp),
+                    color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+        }
     }
 }
 
