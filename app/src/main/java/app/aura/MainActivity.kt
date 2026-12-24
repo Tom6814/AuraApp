@@ -799,6 +799,8 @@ private fun HomeScreen(
                 HomeTab.Plugins -> PluginScreen(
                     watermarkRemovalEnabled = watermarkRemovalEnabled,
                     onWatermarkRemovalChanged = onWatermarkRemovalChanged,
+                    onThemePresetChanged = onThemePresetChanged,
+                    onCustomPrimaryColorChanged = onCustomPrimaryColorChanged,
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(horizontal = 24.dp),

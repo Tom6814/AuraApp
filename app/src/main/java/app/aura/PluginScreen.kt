@@ -1,6 +1,9 @@
 package app.aura
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,6 +16,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
@@ -25,30 +30,101 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.aura.core.plugin.InstalledPlugin
+import app.aura.core.plugin.PluginInstallResult
 import app.aura.core.plugin.PluginPermission
 import app.aura.core.plugin.PluginRisk
+import app.aura.core.plugin.PluginType
+import app.aura.ui.theme.AuraThemePreset
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.launch
 
 @Composable
 fun PluginScreen(
     watermarkRemovalEnabled: Boolean,
     onWatermarkRemovalChanged: (Boolean) -> Unit,
+    onThemePresetChanged: (AuraThemePreset) -> Unit,
+    onCustomPrimaryColorChanged: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val host = remember { AndroidPluginHost(context.applicationContext) }
+    val scope = rememberCoroutineScope()
     var plugins by remember { mutableStateOf<List<InstalledPlugin>>(emptyList()) }
     var selectedPluginId by remember { mutableStateOf<String?>(null) }
+    var importMessage by remember { mutableStateOf<String?>(null) }
+    var importing by remember { mutableStateOf(false) }
+
+    fun refreshPlugins() {
+        scope.launch {
+            plugins = host.installed()
+        }
+    }
+
+    fun setPluginEnabled(plugin: InstalledPlugin, enabled: Boolean) {
+        scope.launch {
+            if (enabled) {
+                host.enable(plugin.manifest.id)
+            } else {
+                host.disable(plugin.manifest.id)
+            }
+            when {
+                plugin.manifest.id == AndroidPluginHost.WATERMARK_PLUGIN_ID -> {
+                    onWatermarkRemovalChanged(enabled)
+                }
+                plugin.manifest.type == PluginType.Theme -> {
+                    if (enabled) {
+                        plugin.themePrimaryColor()?.let(onCustomPrimaryColorChanged)
+                        onThemePresetChanged(AuraThemePreset.Custom)
+                    } else {
+                        onThemePresetChanged(AuraThemePreset.Paper)
+                    }
+                }
+            }
+            plugins = host.installed()
+        }
+    }
+
+    val importLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) {
+            return@rememberLauncherForActivityResult
+        }
+        scope.launch {
+            importing = true
+            importMessage = null
+            try {
+                val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
+                    input.readBytes()
+                } ?: throw IllegalStateException("无法读取插件文件")
+                when (val result = host.install(bytes)) {
+                    is PluginInstallResult.Success -> {
+                        importMessage = "已安装「${result.plugin.manifest.name}」"
+                    }
+                    is PluginInstallResult.Failure -> {
+                        importMessage = result.reason
+                    }
+                }
+                plugins = host.installed()
+            } catch (error: Exception) {
+                importMessage = error.message ?: "插件导入失败"
+            } finally {
+                importing = false
+            }
+        }
+    }
 
     LaunchedEffect(watermarkRemovalEnabled) {
         plugins = host.installed()
@@ -58,17 +134,30 @@ fun PluginScreen(
     if (selected == null) {
         PluginListScreen(
             plugins = plugins,
-            watermarkRemovalEnabled = watermarkRemovalEnabled,
-            onWatermarkRemovalChanged = onWatermarkRemovalChanged,
+            importing = importing,
+            importMessage = importMessage,
+            onImportPlugin = { importLauncher.launch(arrayOf("*/*")) },
+            onPluginEnabledChanged = ::setPluginEnabled,
             onOpenPlugin = { selectedPluginId = it },
             modifier = modifier,
         )
     } else {
         PluginDetailScreen(
             plugin = selected,
-            enabled = watermarkRemovalEnabled,
-            onEnabledChanged = onWatermarkRemovalChanged,
+            onEnabledChanged = { enabled -> setPluginEnabled(selected, enabled) },
+            onUninstall = {
+                scope.launch {
+                    val wasActiveTheme = selected.manifest.type == PluginType.Theme && selected.enabled
+                    host.uninstall(selected.manifest.id, deleteData = true)
+                    if (wasActiveTheme) {
+                        onThemePresetChanged(AuraThemePreset.Paper)
+                    }
+                    plugins = host.installed()
+                    selectedPluginId = null
+                }
+            },
             onBack = { selectedPluginId = null },
+            onRefresh = { refreshPlugins() },
             modifier = modifier,
         )
     }
@@ -77,8 +166,10 @@ fun PluginScreen(
 @Composable
 private fun PluginListScreen(
     plugins: List<InstalledPlugin>,
-    watermarkRemovalEnabled: Boolean,
-    onWatermarkRemovalChanged: (Boolean) -> Unit,
+    importing: Boolean,
+    importMessage: String?,
+    onImportPlugin: () -> Unit,
+    onPluginEnabledChanged: (InstalledPlugin, Boolean) -> Unit,
     onOpenPlugin: (String) -> Unit,
     modifier: Modifier,
 ) {
@@ -95,7 +186,7 @@ private fun PluginListScreen(
             fontWeight = FontWeight.Bold,
         )
         Text(
-            text = "小白只需要管开关；点进插件后可以看到权限和运行日志。",
+            text = "小白只需要管开关；点进插件后可以看到权限、日志和卸载入口。",
             modifier = Modifier.padding(top = 6.dp, bottom = 18.dp),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -103,8 +194,7 @@ private fun PluginListScreen(
         plugins.forEach { plugin ->
             PluginCard(
                 plugin = plugin,
-                enabled = watermarkRemovalEnabled,
-                onEnabledChanged = onWatermarkRemovalChanged,
+                onEnabledChanged = { enabled -> onPluginEnabledChanged(plugin, enabled) },
                 onClick = { onOpenPlugin(plugin.manifest.id) },
             )
         }
@@ -118,11 +208,39 @@ private fun PluginListScreen(
             Column(modifier = Modifier.padding(18.dp)) {
                 Text("第三方插件", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Text(
-                    text = "JS/WASM 安装器正在接入。安全边界已经确定：第三方插件不能执行 .so、APK 或任意本机二进制，只能通过 Aura 的受控能力接口使用通知、下载、图片和 AI 等功能。",
+                    text = "当前支持声明式皮肤包（JSON 或包含 plugin.json 的 ZIP）。JS/WASM 插件运行时还在接入；第三方插件永远不能执行 .so、APK 或任意本机二进制。",
                     modifier = Modifier.padding(top = 6.dp),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                Text(
+                    text = "皮肤包格式：format=aura.theme/v1、type=Theme、runtime=Declarative、theme.primary=#RRGGBB。",
+                    modifier = Modifier.padding(top = 8.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Button(
+                    onClick = onImportPlugin,
+                    enabled = !importing,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 12.dp),
+                    shape = RoundedCornerShape(16.dp),
+                ) {
+                    Text(if (importing) "导入中…" else "导入插件包")
+                }
+                importMessage?.let { message ->
+                    Text(
+                        text = message,
+                        modifier = Modifier.padding(top = 8.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (message.startsWith("已安装")) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.error
+                        },
+                    )
+                }
             }
         }
     }
@@ -131,12 +249,12 @@ private fun PluginListScreen(
 @Composable
 private fun PluginCard(
     plugin: InstalledPlugin,
-    enabled: Boolean,
     onEnabledChanged: (Boolean) -> Unit,
     onClick: () -> Unit,
 ) {
     Card(
         onClick = onClick,
+        modifier = Modifier.padding(top = 10.dp),
         shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
     ) {
@@ -147,12 +265,12 @@ private fun PluginCard(
             Box(
                 modifier = Modifier
                     .size(42.dp)
-                    .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+                    .background(pluginAccentColor(plugin).copy(alpha = 0.18f), CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     text = plugin.manifest.name.take(1),
-                    color = MaterialTheme.colorScheme.primary,
+                    color = pluginAccentColor(plugin),
                     fontWeight = FontWeight.Bold,
                 )
             }
@@ -163,7 +281,7 @@ private fun PluginCard(
             ) {
                 Text(plugin.manifest.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Text(
-                    text = "内建图像处理 · v${plugin.manifest.version}",
+                    text = "${pluginTypeLabel(plugin)} · v${plugin.manifest.version}",
                     modifier = Modifier.padding(top = 4.dp),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -171,7 +289,7 @@ private fun PluginCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Switch(checked = enabled, onCheckedChange = onEnabledChanged)
+            Switch(checked = plugin.enabled, onCheckedChange = onEnabledChanged)
         }
     }
 }
@@ -179,12 +297,14 @@ private fun PluginCard(
 @Composable
 private fun PluginDetailScreen(
     plugin: InstalledPlugin,
-    enabled: Boolean,
     onEnabledChanged: (Boolean) -> Unit,
+    onUninstall: () -> Unit,
     onBack: () -> Unit,
+    onRefresh: () -> Unit,
     modifier: Modifier,
 ) {
     var refreshLogs by remember { mutableStateOf(0) }
+    var confirmUninstall by remember { mutableStateOf(false) }
     val metrics = remember(refreshLogs) { WatermarkPluginMetrics.snapshot() }
     Column(
         modifier = modifier
@@ -202,11 +322,19 @@ private fun PluginDetailScreen(
             fontWeight = FontWeight.Bold,
         )
         Text(
-            text = "内建插件 · HostBuiltIn · v${plugin.manifest.version}",
+            text = "${if (plugin.builtIn) "内建插件" else "第三方插件"} · ${plugin.manifest.runtime.name} · v${plugin.manifest.version}",
             modifier = Modifier.padding(top = 6.dp),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        plugin.manifest.publisher?.let { publisher ->
+            Text(
+                text = "作者/发布者：$publisher",
+                modifier = Modifier.padding(top = 4.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
@@ -221,14 +349,21 @@ private fun PluginDetailScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     Text("启用插件", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     Text(
-                        "关闭后阅读流水线会直接使用原始图片。",
+                        text = when (plugin.manifest.type) {
+                            PluginType.Theme -> "打开后应用这个皮肤；关闭会回到暖纸皮肤。"
+                            PluginType.ImageProcessor -> "关闭后阅读流水线会直接使用原始图片。"
+                            else -> "关闭后这个插件不会再参与宿主能力调用。"
+                        },
                         modifier = Modifier.padding(top = 4.dp),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Switch(checked = enabled, onCheckedChange = onEnabledChanged)
+                Switch(checked = plugin.enabled, onCheckedChange = onEnabledChanged)
             }
+        }
+        if (plugin.manifest.type == PluginType.Theme) {
+            ThemePluginPreview(plugin = plugin)
         }
         Text(
             text = "权限",
@@ -236,46 +371,132 @@ private fun PluginDetailScreen(
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
         )
-        plugin.manifest.permissions.sortedBy { it.risk.ordinal }.forEach { permission ->
-            PermissionRow(permission = permission)
-        }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 26.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "运行日志",
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-            )
-            TextButton(onClick = { refreshLogs++ }) {
-                Text("刷新")
-            }
-        }
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 10.dp),
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surface,
-        ) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("已处理 ${metrics.first} 张，跳过 ${metrics.second} 张", style = MaterialTheme.typography.bodyMedium)
+        if (plugin.manifest.permissions.isEmpty()) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 10.dp),
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surface,
+            ) {
                 Text(
-                    text = metrics.third?.let { "最近检测相关性 ${(it * 100).toInt()}%" } ?: "还没有处理记录",
-                    style = MaterialTheme.typography.bodySmall,
+                    text = "这个插件不需要额外权限。",
+                    modifier = Modifier.padding(16.dp),
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                WatermarkPluginMetrics.lastEventAtEpochMillis?.let { time ->
+            }
+        } else {
+            plugin.manifest.permissions.sortedBy { it.risk.ordinal }.forEach { permission ->
+                PermissionRow(permission = permission)
+            }
+        }
+        if (plugin.manifest.id == AndroidPluginHost.WATERMARK_PLUGIN_ID) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 26.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "运行日志",
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                )
+                TextButton(onClick = {
+                    refreshLogs++
+                    onRefresh()
+                }) {
+                    Text("刷新")
+                }
+            }
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 10.dp),
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surface,
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("已处理 ${metrics.first} 张，跳过 ${metrics.second} 张", style = MaterialTheme.typography.bodyMedium)
                     Text(
-                        text = "最近事件 ${formatTime(time)}",
+                        text = metrics.third?.let { "最近检测相关性 ${(it * 100).toInt()}%" } ?: "还没有处理记录",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    WatermarkPluginMetrics.lastEventAtEpochMillis?.let { time ->
+                        Text(
+                            text = "最近事件 ${formatTime(time)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
+            }
+        }
+        if (plugin.removable) {
+            TextButton(
+                onClick = { confirmUninstall = true },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 24.dp),
+            ) {
+                Text("卸载插件", color = MaterialTheme.colorScheme.error)
+            }
+        }
+    }
+    if (confirmUninstall) {
+        AlertDialog(
+            onDismissRequest = { confirmUninstall = false },
+            title = { Text("卸载「${plugin.manifest.name}」？") },
+            text = { Text("会移除插件包和它的本地配置；已经应用的皮肤会回到默认暖纸。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmUninstall = false
+                    onUninstall()
+                }) {
+                    Text("卸载", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmUninstall = false }) {
+                    Text("取消")
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun ThemePluginPreview(plugin: InstalledPlugin) {
+    val color = plugin.themePrimaryColor()
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 14.dp),
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surface,
+    ) {
+        Row(
+            modifier = Modifier.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                    .padding(4.dp)
+                    .background(color?.let(::Color) ?: MaterialTheme.colorScheme.primary, CircleShape),
+            )
+            Column(modifier = Modifier.padding(start = 14.dp)) {
+                Text("皮肤主色", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(
+                    text = color?.let { "#%06X".format(it and 0xFFFFFF) } ?: "未声明",
+                    modifier = Modifier.padding(top = 4.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }
@@ -317,10 +538,35 @@ private fun PermissionRow(permission: PluginPermission) {
     }
 }
 
+@Composable
+private fun pluginAccentColor(plugin: InstalledPlugin): Color {
+    return plugin.themePrimaryColor()?.let(::Color) ?: MaterialTheme.colorScheme.primary
+}
+
+private fun InstalledPlugin.themePrimaryColor(): Long? {
+    if (manifest.type != PluginType.Theme) {
+        return null
+    }
+    return manifest.metadata["primaryColor"]?.toLongOrNull()
+}
+
+private fun pluginTypeLabel(plugin: InstalledPlugin): String {
+    return when (plugin.manifest.type) {
+        PluginType.Theme -> if (plugin.builtIn) "内建皮肤" else "声明式皮肤"
+        PluginType.ImageProcessor -> "内建图像处理"
+        PluginType.Layout -> "界面布局"
+        PluginType.Source -> "数据源"
+        PluginType.Feature -> "功能"
+        PluginType.AiTool -> "AI 工具"
+        PluginType.Script -> "脚本"
+    }
+}
+
 private fun permissionLabel(permission: PluginPermission): String {
     return when (permission) {
         PluginPermission.ImageProcess -> "处理图片像素"
         PluginPermission.ModelLocal -> "使用本地模型文件"
+        PluginPermission.UiContribute -> "向界面贡献内容"
         else -> permission.name
     }
 }
@@ -329,6 +575,7 @@ private fun permissionDescription(permission: PluginPermission): String {
     return when (permission) {
         PluginPermission.ImageProcess -> "允许在阅读/下载图片流水线中修改位图像素"
         PluginPermission.ModelLocal -> "允许读取随应用或插件分发的本地模型，不能联网上传"
+        PluginPermission.UiContribute -> "允许提供皮肤、入口或界面配置，不能直接读取账号和书库"
         else -> "由宿主接口统一审计和限流"
     }
 }

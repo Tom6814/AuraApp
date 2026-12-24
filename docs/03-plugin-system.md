@@ -101,6 +101,36 @@ WASM 是“插件不只是 JS”的主要答案。它允许插件作者使用多
 - `signature` 可先为空，但签名插件/插件仓库是未来方向；
 - 未签名个人脚本也允许安装，但必须显示明显风险提示。
 
+
+## 4.1 已实现的声明式皮肤包（aura.theme/v1）
+
+第一版可安装的第三方插件是声明式皮肤包，格式为纯 JSON 或包含 `plugin.json` 的 ZIP：
+
+```json
+{
+  "format": "aura.theme/v1",
+  "id": "aura.example.aurora-theme",
+  "name": "极光紫",
+  "version": "1.0.0",
+  "type": "Theme",
+  "runtime": "Declarative",
+  "hostApi": "2026.1",
+  "publisher": "Aura 示例",
+  "permissions": ["UiContribute"],
+  "theme": { "primary": "#6E579C" }
+}
+```
+
+约束：
+
+- 插件包最大 512 KiB，`plugin.json` 最大 128 KiB；
+- `id` 只能使用小写字母、数字、点、下划线和短横线，且不能与内建插件冲突；
+- 皮肤插件最多只能声明 `UiContribute` 权限，不涉及网络、账号、存储；
+- 安装后默认不启用；用户打开开关时由宿主把 `theme.primary` 应用为自定义主色并生成完整配色，关闭或卸载时回到默认暖纸皮肤；
+- 声明式皮肤包不包含任何可执行代码，是未来 JS/WASM 运行时之前验证“安装—授权—开关—日志—卸载”插件生命周期的安全切片。
+
+示例见 `examples/plugins/aurora-theme.json`。
+
 ## 5. 权限模型
 
 | 权限 | 说明 | 默认 |

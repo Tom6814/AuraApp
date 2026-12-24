@@ -1,0 +1,14 @@
+{
+  "format": "aura.theme/v1",
+  "id": "aura.example.aurora-theme",
+  "name": "极光紫",
+  "version": "1.0.0",
+  "type": "Theme",
+  "runtime": "Declarative",
+  "hostApi": "2026.1",
+  "publisher": "Aura 示例",
+  "permissions": ["UiContribute"],
+  "theme": {
+    "primary": "#6E579C"
+  }
+}

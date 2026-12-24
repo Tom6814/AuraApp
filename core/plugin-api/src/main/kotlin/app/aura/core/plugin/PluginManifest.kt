@@ -56,6 +56,7 @@ data class PluginManifest(
     val homepage: String? = null,
     val entry: String? = null,
     val permissions: Set<PluginPermission> = emptySet(),
+    val metadata: Map<String, String> = emptyMap(),
     val signature: String? = null,
 ) {
     val highestRisk: PluginRisk
