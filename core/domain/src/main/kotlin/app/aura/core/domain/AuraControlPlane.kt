@@ -89,6 +89,8 @@ data class HistorySyncItem(
     val pageIndex: Int,
     val progress: Float,
     val updatedAtEpochMillis: Long,
+    val comicTitle: String? = null,
+    val chapterTitle: String? = null,
 )
 
 data class HistorySyncResult(

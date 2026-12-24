@@ -72,6 +72,7 @@ import app.aura.core.domain.ClientProviderBundle
 import app.aura.core.domain.ComicDetail
 import app.aura.core.domain.ComicSummary
 import app.aura.core.domain.ContentSource
+import app.aura.core.domain.ReadingHistory
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -83,6 +84,7 @@ import coil.compose.SubcomposeAsyncImage
 import coil.compose.SubcomposeAsyncImageContent
 import coil.request.ImageRequest
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private class CatalogBrowseState {
@@ -96,10 +98,19 @@ private class CatalogBrowseState {
     var hasMore by mutableStateOf(false)
 }
 
+sealed interface CatalogOpenRequest {
+    data class Detail(val comic: ComicSummary) : CatalogOpenRequest
+    data class Resume(
+        val comic: ComicSummary,
+        val chapter: ChapterSummary,
+        val initialPageIndex: Int,
+    ) : CatalogOpenRequest
+}
+
 private sealed interface CatalogDestination {
     data object Browse : CatalogDestination
     data class Detail(val comic: ComicSummary) : CatalogDestination
-    data class Reader(val comic: ComicSummary, val chapter: ChapterSummary) : CatalogDestination
+    data class Reader(val comic: ComicSummary, val chapter: ChapterSummary, val initialPageIndex: Int = 0) : CatalogDestination
 }
 
 @Composable
@@ -107,12 +118,23 @@ fun CatalogExperience(
     providers: ClientProviderBundle,
     watermarkRemovalEnabled: Boolean,
     modifier: Modifier = Modifier,
+    openRequest: CatalogOpenRequest? = null,
+    onOpenRequestHandled: () -> Unit = {},
     onReaderActiveChanged: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
     val imageLoader = remember { auraImageLoader(context) }
     var destination by remember { mutableStateOf<CatalogDestination>(CatalogDestination.Browse) }
     val browseState = remember { CatalogBrowseState() }
+
+    LaunchedEffect(openRequest) {
+        val request = openRequest ?: return@LaunchedEffect
+        destination = when (request) {
+            is CatalogOpenRequest.Detail -> CatalogDestination.Detail(request.comic)
+            is CatalogOpenRequest.Resume -> CatalogDestination.Reader(request.comic, request.chapter, request.initialPageIndex)
+        }
+        onOpenRequestHandled()
+    }
 
     LaunchedEffect(destination) {
         onReaderActiveChanged(destination is CatalogDestination.Reader)
@@ -151,6 +173,7 @@ fun CatalogExperience(
             imageLoader = imageLoader,
             comic = current.comic,
             chapterSummary = current.chapter,
+            initialPageIndex = current.initialPageIndex,
             watermarkRemovalEnabled = watermarkRemovalEnabled,
             modifier = modifier,
             onBack = { destination = CatalogDestination.Detail(current.comic) },
@@ -562,6 +585,7 @@ private fun ComicReaderScreen(
     imageLoader: coil.ImageLoader,
     comic: ComicSummary,
     chapterSummary: ChapterSummary,
+    initialPageIndex: Int,
     watermarkRemovalEnabled: Boolean,
     modifier: Modifier,
     onBack: () -> Unit,
@@ -570,6 +594,8 @@ private fun ComicReaderScreen(
     var loading by remember(chapterSummary.id) { mutableStateOf(true) }
     var error by remember(chapterSummary.id) { mutableStateOf<String?>(null) }
     var controlsVisible by remember(chapterSummary.id) { mutableStateOf(true) }
+    var historySaveJob by remember(chapterSummary.id) { mutableStateOf<Job?>(null) }
+    var initialPositionApplied by remember(chapterSummary.id, initialPageIndex) { mutableStateOf(initialPageIndex == 0) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val view = LocalView.current
@@ -584,6 +610,15 @@ private fun ComicReaderScreen(
             error = exception.message ?: "章节加载失败"
         } finally {
             loading = false
+        }
+    }
+
+    LaunchedEffect(chapter?.id, initialPageIndex) {
+        if (chapter != null) {
+            if (initialPageIndex > 0) {
+                listState.scrollToItem(initialPageIndex.coerceIn(0, chapter?.pages.orEmpty().lastIndex.coerceAtLeast(0)))
+            }
+            initialPositionApplied = true
         }
     }
 
@@ -623,6 +658,31 @@ private fun ComicReaderScreen(
     val pages = chapter?.pages.orEmpty()
     val currentPage = (listState.firstVisibleItemIndex + 1).coerceIn(1, pages.size.coerceAtLeast(1))
     val progress = if (pages.isEmpty()) 0f else currentPage.toFloat() / pages.size.toFloat()
+
+    LaunchedEffect(currentPage, chapter?.id, pages.size) {
+        if (initialPositionApplied && !loading && chapter != null && pages.isNotEmpty()) {
+            historySaveJob?.cancel()
+            historySaveJob = scope.launch {
+                delay(650)
+                runCatching {
+                    providers.library.saveHistory(
+                        ReadingHistory(
+                            comicId = comic.id,
+                            source = comic.source,
+                            chapterId = chapterSummary.id,
+                            pageIndex = currentPage - 1,
+                            updatedAtEpochMillis = System.currentTimeMillis(),
+                            comicTitle = comic.title,
+                            chapterTitle = chapter?.title?.ifBlank { chapterSummary.title } ?: chapterSummary.title,
+                            chapterIndex = chapterSummary.index,
+                            coverUrl = comic.coverUrl,
+                            progress = progress,
+                        ),
+                    )
+                }
+            }
+        }
+    }
 
     Box(
         modifier = modifier

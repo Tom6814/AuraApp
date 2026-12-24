@@ -43,6 +43,9 @@ class LocalProviderFactory(
     private val jmNovelProvider: JmNovelProvider = JmNovelProvider(jmApiClient),
     private val copyApiClient: CopyApiClient = CopyApiClient(),
     private val copyCatalogProvider: CopyCatalogProvider = CopyCatalogProvider(copyApiClient),
+    private val catalogCacheStore: CatalogCacheStore = InMemoryCatalogCacheStore(),
+    private val libraryStore: LocalLibraryStore = InMemoryLocalLibraryStore(),
+    private val nowEpochMillis: () -> Long = System::currentTimeMillis,
 ) {
     fun create(): ClientProviderBundle {
         return object : ClientProviderBundle {
@@ -59,27 +62,48 @@ class LocalProviderFactory(
         override suspend fun capabilities(): ProviderCapabilities = ProviderCapabilities.Local
 
         override suspend fun search(source: ContentSource, query: String, page: Int): PagedResult<ComicSummary> {
-            return when (source) {
+            val normalizedQuery = query.trim().lowercase()
+            val key = "search:${source.name}:$normalizedQuery:${page.coerceAtLeast(1)}"
+            cacheGet(key, SEARCH_CACHE_TTL_MILLIS)?.let(::decodeComicPage)?.let { return it }
+            val result = when (source) {
                 ContentSource.Jm -> jmCatalogProvider.search(query, page)
                 ContentSource.Bika -> bikaCatalogProvider.search(query, page)
                 ContentSource.Copy -> copyCatalogProvider.search(query, page)
             }
+            cachePut(key, encodeComicPage(result))
+            return result
         }
 
         override suspend fun comic(source: ContentSource, id: String): ComicDetail {
-            return when (source) {
+            val key = "comic:${source.name}:$id"
+            cacheGet(key, DETAIL_CACHE_TTL_MILLIS)?.let(::decodeComicDetail)?.let { return it }
+            val result = when (source) {
                 ContentSource.Jm -> jmCatalogProvider.comic(id)
                 ContentSource.Bika -> bikaCatalogProvider.comic(id)
                 ContentSource.Copy -> copyCatalogProvider.comic(id)
             }
+            cachePut(key, encodeComicDetail(result))
+            return result
         }
 
         override suspend fun chapter(source: ContentSource, id: String): ChapterDetail {
-            return when (source) {
+            val key = "chapter:${source.name}:$id"
+            cacheGet(key, CHAPTER_CACHE_TTL_MILLIS)?.let(::decodeChapterDetail)?.let { return it }
+            val result = when (source) {
                 ContentSource.Jm -> jmCatalogProvider.chapter(id)
                 ContentSource.Bika -> bikaCatalogProvider.chapter(id)
                 ContentSource.Copy -> copyCatalogProvider.chapter(id)
             }
+            cachePut(key, encodeChapterDetail(result))
+            return result
+        }
+
+        private suspend fun cacheGet(key: String, ttlMillis: Long): String? {
+            return runCatching { catalogCacheStore.get(key, ttlMillis, nowEpochMillis()) }.getOrNull()
+        }
+
+        private suspend fun cachePut(key: String, value: String) {
+            runCatching { catalogCacheStore.put(key, value, nowEpochMillis()) }
         }
     }
 
@@ -173,20 +197,26 @@ class LocalProviderFactory(
     }
 
     private inner class LocalLibraryProvider : LibraryProvider {
-        override suspend fun history(): List<ReadingHistory> = emptyList()
+        override suspend fun history(): List<ReadingHistory> = libraryStore.history()
 
         override suspend fun saveHistory(entry: ReadingHistory) {
-            notImplemented("local history persistence")
+            libraryStore.saveHistory(entry)
         }
 
-        override suspend fun readerSettings(): ReaderSettings = ReaderSettings()
+        override suspend fun readerSettings(): ReaderSettings = libraryStore.readerSettings()
 
         override suspend fun saveReaderSettings(settings: ReaderSettings) {
-            notImplemented("local reader settings persistence")
+            libraryStore.saveReaderSettings(settings)
         }
     }
 
     private fun notImplemented(feature: String): Nothing {
         throw UnsupportedOperationException("$feature is not implemented yet")
+    }
+
+    private companion object {
+        const val SEARCH_CACHE_TTL_MILLIS = 10L * 60L * 1000L
+        const val DETAIL_CACHE_TTL_MILLIS = 12L * 60L * 60L * 1000L
+        const val CHAPTER_CACHE_TTL_MILLIS = 24L * 60L * 60L * 1000L
     }
 }

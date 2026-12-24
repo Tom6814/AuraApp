@@ -85,6 +85,11 @@ data class ReadingHistory(
     val chapterId: String? = null,
     val pageIndex: Int = 0,
     val updatedAtEpochMillis: Long,
+    val comicTitle: String? = null,
+    val chapterTitle: String? = null,
+    val chapterIndex: Int = 0,
+    val coverUrl: String? = null,
+    val progress: Float = 0f,
 )
 
 data class ReaderSettings(

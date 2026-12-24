@@ -161,6 +161,9 @@ class AuraApiClient(
                 chapterId = obj.string("chapterId").ifBlank { null },
                 pageIndex = obj.int("pageIndex") ?: 0,
                 updatedAtEpochMillis = normalizeMillis(obj.long("updatedAt") ?: 0L),
+                comicTitle = obj.string("comicTitle").ifBlank { null },
+                chapterTitle = obj.string("chapterTitle").ifBlank { null },
+                progress = (obj.double("progress") ?: 0.0).toFloat().coerceIn(0f, 1f),
             )
         }
     }
@@ -175,6 +178,8 @@ class AuraApiClient(
                     put("chapterId", item.chapterId.orEmpty())
                     put("pageIndex", item.pageIndex)
                     put("progress", item.progress)
+                    item.comicTitle?.let { put("comicTitle", it) }
+                    item.chapterTitle?.let { put("chapterTitle", it) }
                     put("updatedAt", item.updatedAtEpochMillis)
                 }
             }))

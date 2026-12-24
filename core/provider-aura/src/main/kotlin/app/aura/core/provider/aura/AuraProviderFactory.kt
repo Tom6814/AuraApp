@@ -115,8 +115,10 @@ class AuraProviderFactory(
                         comicId = entry.comicId,
                         chapterId = entry.chapterId,
                         pageIndex = entry.pageIndex,
-                        progress = 0f,
+                        progress = entry.progress,
                         updatedAtEpochMillis = entry.updatedAtEpochMillis,
+                        comicTitle = entry.comicTitle,
+                        chapterTitle = entry.chapterTitle,
                     ),
                 ),
             )

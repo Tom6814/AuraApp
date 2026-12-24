@@ -1,0 +1,63 @@
+package app.aura.core.provider.local
+
+import app.aura.core.domain.ChapterDetail
+import app.aura.core.domain.ChapterPage
+import app.aura.core.domain.ChapterSummary
+import app.aura.core.domain.ComicDetail
+import app.aura.core.domain.ComicSummary
+import app.aura.core.domain.ContentSource
+import app.aura.core.domain.PagedResult
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class CatalogCacheSerializationTest {
+    @Test
+    fun comicPageRoundTrip() {
+        val page = PagedResult(
+            items = listOf(
+                ComicSummary(
+                    id = "copy-comic",
+                    source = ContentSource.Copy,
+                    title = "拷贝漫画",
+                    coverUrl = "https://img.example/cover.jpg",
+                    author = "作者",
+                    tags = listOf("冒险", "科幻"),
+                ),
+            ),
+            page = 2,
+            hasMore = true,
+        )
+
+        assertEquals(page, decodeComicPage(encodeComicPage(page)))
+    }
+
+    @Test
+    fun detailAndChapterRoundTrip() {
+        val detail = ComicDetail(
+            summary = ComicSummary("jm-1", ContentSource.Jm, "JM 漫画", "https://img.example/c.jpg"),
+            description = "简介",
+            chapters = listOf(ChapterSummary("123", "第一话", 0)),
+        )
+        val chapter = ChapterDetail(
+            id = "123",
+            comicId = "jm-1",
+            title = "第一话",
+            pages = listOf(ChapterPage(0, "https://img.example/1.jpg", scrambleId = 42, photoId = "123")),
+        )
+
+        assertEquals(detail, decodeComicDetail(encodeComicDetail(detail)))
+        assertEquals(chapter, decodeChapterDetail(encodeChapterDetail(chapter)))
+    }
+
+    @Test
+    fun memoryCacheHonorsTtl() = runBlocking {
+        var now = 1_000L
+        val cache = InMemoryCatalogCacheStore()
+        cache.put("key", "value", now)
+
+        assertEquals("value", cache.get("key", 100L, now + 99L))
+        assertNull(cache.get("key", 100L, now + 101L))
+    }
+}

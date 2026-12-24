@@ -1,0 +1,141 @@
+package app.aura.core.provider.local
+
+import app.aura.core.domain.ChapterDetail
+import app.aura.core.domain.ChapterPage
+import app.aura.core.domain.ChapterSummary
+import app.aura.core.domain.ComicDetail
+import app.aura.core.domain.ComicSummary
+import app.aura.core.domain.ContentSource
+import app.aura.core.domain.PagedResult
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
+
+fun encodeComicPage(result: PagedResult<ComicSummary>): String {
+    return buildJsonObject {
+        put("page", result.page)
+        put("hasMore", result.hasMore)
+        put("items", JsonArray(result.items.map(::encodeComicSummary)))
+    }.toString()
+}
+
+fun decodeComicPage(text: String): PagedResult<ComicSummary>? {
+    val root = runCatching { Json.parseToJsonElement(text) as? JsonObject }.getOrNull() ?: return null
+    val items = (root["items"] as? JsonArray)?.mapNotNull(::decodeComicSummary) ?: return null
+    return PagedResult(
+        items = items,
+        page = root.int("page") ?: 1,
+        hasMore = root.bool("hasMore") ?: false,
+    )
+}
+
+fun encodeComicDetail(detail: ComicDetail): String {
+    return buildJsonObject {
+        put("summary", encodeComicSummary(detail.summary))
+        put("description", detail.description.orEmpty())
+        put("chapters", JsonArray(detail.chapters.map(::encodeChapterSummary)))
+    }.toString()
+}
+
+fun decodeComicDetail(text: String): ComicDetail? {
+    val root = runCatching { Json.parseToJsonElement(text) as? JsonObject }.getOrNull() ?: return null
+    val summary = decodeComicSummary(root["summary"] ?: return null) ?: return null
+    return ComicDetail(
+        summary = summary,
+        description = root.string("description").ifBlank { null },
+        chapters = (root["chapters"] as? JsonArray)?.mapNotNull(::decodeChapterSummary).orEmpty(),
+    )
+}
+
+fun encodeChapterDetail(detail: ChapterDetail): String {
+    return buildJsonObject {
+        put("id", detail.id)
+        put("comicId", detail.comicId)
+        put("title", detail.title)
+        put("pages", JsonArray(detail.pages.map { page ->
+            buildJsonObject {
+                put("index", page.index)
+                put("imageUrl", page.imageUrl)
+                page.scrambleId?.let { put("scrambleId", it) }
+                page.photoId?.let { put("photoId", it) }
+            }
+        }))
+    }.toString()
+}
+
+fun decodeChapterDetail(text: String): ChapterDetail? {
+    val root = runCatching { Json.parseToJsonElement(text) as? JsonObject }.getOrNull() ?: return null
+    val pages = (root["pages"] as? JsonArray)?.mapNotNull { element ->
+        val obj = element as? JsonObject ?: return@mapNotNull null
+        ChapterPage(
+            index = obj.int("index") ?: return@mapNotNull null,
+            imageUrl = obj.string("imageUrl"),
+            scrambleId = obj.long("scrambleId"),
+            photoId = obj.string("photoId").ifBlank { null },
+        )
+    } ?: return null
+    return ChapterDetail(
+        id = root.string("id"),
+        comicId = root.string("comicId"),
+        title = root.string("title"),
+        pages = pages,
+    )
+}
+
+private fun encodeComicSummary(comic: ComicSummary): JsonObject {
+    return buildJsonObject {
+        put("id", comic.id)
+        put("source", comic.source.name)
+        put("title", comic.title)
+        comic.coverUrl?.let { put("coverUrl", it) }
+        comic.author?.let { put("author", it) }
+        put("tags", JsonArray(comic.tags.map(::JsonPrimitive)))
+    }
+}
+
+private fun decodeComicSummary(element: kotlinx.serialization.json.JsonElement): ComicSummary? {
+    val obj = element as? JsonObject ?: return null
+    val source = runCatching { ContentSource.valueOf(obj.string("source")) }.getOrNull() ?: return null
+    return ComicSummary(
+        id = obj.string("id"),
+        source = source,
+        title = obj.string("title"),
+        coverUrl = obj.string("coverUrl").ifBlank { null },
+        author = obj.string("author").ifBlank { null },
+        tags = (obj["tags"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty(),
+    )
+}
+
+private fun encodeChapterSummary(chapter: ChapterSummary): JsonObject {
+    return buildJsonObject {
+        put("id", chapter.id)
+        put("title", chapter.title)
+        put("index", chapter.index)
+    }
+}
+
+private fun decodeChapterSummary(element: kotlinx.serialization.json.JsonElement): ChapterSummary? {
+    val obj = element as? JsonObject ?: return null
+    return ChapterSummary(
+        id = obj.string("id"),
+        title = obj.string("title"),
+        index = obj.int("index") ?: 0,
+    )
+}
+
+private fun JsonObject.string(name: String): String {
+    return (this[name] as? JsonPrimitive)?.contentOrNull.orEmpty()
+}
+
+private fun JsonObject.int(name: String): Int? = (this[name] as? JsonPrimitive)?.intOrNull
+
+private fun JsonObject.long(name: String): Long? = (this[name] as? JsonPrimitive)?.longOrNull
+
+private fun JsonObject.bool(name: String): Boolean? = (this[name] as? JsonPrimitive)?.booleanOrNull

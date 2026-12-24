@@ -125,7 +125,15 @@ fun AuraRoot(
     val applicationContext = context.applicationContext
     val credentialStore = remember { AndroidLocalCredentialStore(applicationContext) }
     val auraSessionStore = remember { AndroidAuraSessionStore(applicationContext) }
-    val localFactory = remember { LocalProviderFactory(credentialStore = credentialStore) }
+    val catalogCacheStore = remember { AndroidCatalogCacheStore(applicationContext) }
+    val libraryStore = remember { AndroidLocalLibraryStore(applicationContext) }
+    val localFactory = remember {
+        LocalProviderFactory(
+            credentialStore = credentialStore,
+            catalogCacheStore = catalogCacheStore,
+            libraryStore = libraryStore,
+        )
+    }
     val providers = remember(mode) {
         if (mode == ClientMode.Aura) {
             AuraProviderFactory(
@@ -674,6 +682,7 @@ private fun HomeScreen(
 ) {
     var selectedTab by remember { mutableStateOf(HomeTab.Browse) }
     var readerActive by remember { mutableStateOf(false) }
+    var catalogOpenRequest by remember { mutableStateOf<CatalogOpenRequest?>(null) }
     val immersiveReader = readerActive && selectedTab == HomeTab.Browse
 
     LaunchedEffect(selectedTab) {
@@ -699,13 +708,19 @@ private fun HomeScreen(
                             .fillMaxSize()
                             .padding(horizontal = 18.dp)
                     },
+                    openRequest = catalogOpenRequest,
+                    onOpenRequestHandled = { catalogOpenRequest = null },
                     onReaderActiveChanged = { readerActive = it },
                 )
-                HomeTab.Library -> FeaturePlaceholderScreen(
-                    iconRes = HomeTab.Library.iconRes,
-                    title = "书架",
-                    body = "本地书架、继续阅读和 Aura 历史同步会放在这里。",
-                    bullets = listOf("每部作品保留最新阅读位置", "Aura 模式按服务端确认结果合并", "收藏仍优先复用上游账号能力"),
+                HomeTab.Library -> LibraryScreen(
+                    providers = providers,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 24.dp),
+                    onResume = { comic, chapter, pageIndex ->
+                        catalogOpenRequest = CatalogOpenRequest.Resume(comic, chapter, pageIndex)
+                        selectedTab = HomeTab.Browse
+                    },
                 )
                 HomeTab.Downloads -> FeaturePlaceholderScreen(
                     iconRes = HomeTab.Downloads.iconRes,
