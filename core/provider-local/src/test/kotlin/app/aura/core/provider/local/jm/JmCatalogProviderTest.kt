@@ -185,6 +185,28 @@ class JmCatalogProviderTest {
         assertTrue(favoriteRequest.body.readUtf8().contains("aid=123"))
     }
 
+
+    @Test
+    fun parsesFavoritesWithAlbumId() = runBlocking {
+        server.enqueueJsonData(
+            """
+            {"content":[{"album_id":"123","name":"收藏漫画","image":"https://img.example/fav.jpg","author":["作者"]}],"pages":2}
+            """.trimIndent(),
+            FIXED_EPOCH,
+        )
+        val provider = JmCatalogProvider(testClient())
+
+        val favorites = provider.favorites(1, mapOf("AVS" to "session"))
+
+        assertEquals("123", favorites.items[0].id)
+        assertEquals("收藏漫画", favorites.items[0].title)
+        assertEquals("https://img.example/fav.jpg", favorites.items[0].coverUrl)
+        assertTrue(favorites.hasMore)
+        val request = server.takeRequest()
+        assertEquals("/favorite?page=1&folder_id=0&o=mr", request.path)
+        assertEquals("AVS=session", request.getHeader("Cookie"))
+    }
+
     private fun testClient(): JmApiClient {
         return JmApiClient(
             apiBaseUrls = listOf(server.url("/")),

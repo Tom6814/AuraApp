@@ -167,6 +167,29 @@ class CopyCatalogProviderTest {
         assertEquals("/api/v3/comments?comic_id=uuid-1&reply_id=&limit=18&offset=0&platform=1", server.takeRequest().path)
     }
 
+
+    @Test
+    fun parsesFavoritesAndSendsCollectHeaders() = runBlocking {
+        server.enqueueJson(
+            """
+            {"code":200,"message":"ok","results":{"total":1,"limit":18,"list":[{
+              "uuid":123,
+              "comic":{"path_word":"copy-comic","name":"收藏漫画","cover":"https://img.example/cover.jpg","author":[{"name":"作者"}]}
+            }]}}
+            """.trimIndent(),
+        )
+        val provider = CopyCatalogProvider(apiClient = testClient(), tokenProvider = { "copy-token" })
+
+        val favorites = provider.favorites(1)
+
+        assertEquals("copy-comic", favorites.items[0].id)
+        assertEquals("收藏漫画", favorites.items[0].title)
+        assertEquals("作者", favorites.items[0].author)
+        val request = server.takeRequest()
+        assertEquals("/api/v3/member/collect/comics?limit=18&offset=0&free_type=1&ordering=-datetime_updated&platform=1", request.path)
+        assertEquals("Token copy-token", request.getHeader("authorization"))
+    }
+
     private fun testClient(): CopyApiClient {
         return CopyApiClient(baseUrls = listOf(server.url("/api/v3")))
     }

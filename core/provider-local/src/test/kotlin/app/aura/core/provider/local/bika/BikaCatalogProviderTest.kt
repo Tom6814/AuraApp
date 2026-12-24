@@ -140,6 +140,29 @@ class BikaCatalogProviderTest {
         assertEquals("/comics/comic-1", server.takeRequest().path)
     }
 
+
+    @Test
+    fun parsesFavorites() = runBlocking {
+        server.enqueueJson(
+            """
+            {"code":200,"message":"success","data":{"comics":{"pages":2,"docs":[{
+              "_id":"comic-1","title":"收藏漫画","author":"作者",
+              "thumb":{"fileServer":"https://storage1.picacomic.com","path":"cover.jpg"}
+            }]}}}
+            """.trimIndent(),
+        )
+        val provider = BikaCatalogProvider(apiClient = testClient(), tokenProvider = { "token" })
+
+        val favorites = provider.favorites(1)
+
+        assertEquals("comic-1", favorites.items[0].id)
+        assertEquals("收藏漫画", favorites.items[0].title)
+        assertTrue(favorites.hasMore)
+        val request = server.takeRequest()
+        assertEquals("/users/favourite?s=dd&page=1", request.path)
+        assertEquals("token", request.getHeader("authorization"))
+    }
+
     private fun testClient(): BikaApiClient {
         return BikaApiClient(
             apiBaseUrls = listOf(server.url("/")),

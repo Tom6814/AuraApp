@@ -119,6 +119,8 @@ class CopyCatalogProvider(
             listOf(
                 "limit" to PAGE_SIZE.toString(),
                 "offset" to ((safePage - 1) * PAGE_SIZE).toString(),
+                "free_type" to "1",
+                "ordering" to "-datetime_updated",
                 "platform" to "1",
             ),
             tokenProvider(),
@@ -148,12 +150,14 @@ class CopyCatalogProvider(
                     "is_collect" to "1",
                 ),
                 token,
+                query = listOf("platform" to "1"),
             )
         } else if (!favorite && collect.isNotBlank()) {
             apiClient.deleteForm(
                 "/member/collect/comics",
                 listOf("ids" to collect),
                 token,
+                query = listOf("platform" to "1"),
             )
         }
     }

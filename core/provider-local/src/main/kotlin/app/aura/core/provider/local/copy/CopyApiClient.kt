@@ -27,12 +27,22 @@ class CopyApiClient(
         return request("GET", path, query, emptyList(), token)
     }
 
-    suspend fun postForm(path: String, form: List<Pair<String, String>>, token: String? = null): JsonObject {
-        return request("POST", path, emptyList(), form, token)
+    suspend fun postForm(
+        path: String,
+        form: List<Pair<String, String>>,
+        token: String? = null,
+        query: List<Pair<String, String>> = emptyList(),
+    ): JsonObject {
+        return request("POST", path, query, form, token)
     }
 
-    suspend fun deleteForm(path: String, form: List<Pair<String, String>>, token: String? = null): JsonObject {
-        return request("DELETE", path, emptyList(), form, token)
+    suspend fun deleteForm(
+        path: String,
+        form: List<Pair<String, String>>,
+        token: String? = null,
+        query: List<Pair<String, String>> = emptyList(),
+    ): JsonObject {
+        return request("DELETE", path, query, form, token)
     }
 
     private suspend fun request(
