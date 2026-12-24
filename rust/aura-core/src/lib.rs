@@ -1,3 +1,5 @@
+pub mod watermark;
+
 /// Returns the number of vertical slices used by JM's scrambled image layout.
 ///
 /// This mirrors the algorithm currently implemented by JM-Aura's server and

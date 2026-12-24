@@ -12,6 +12,8 @@ data class InstalledPlugin(
     val manifest: PluginManifest,
     val enabled: Boolean,
     val grantedPermissions: Set<PluginPermission>,
+    val builtIn: Boolean = false,
+    val removable: Boolean = true,
 )
 
 sealed interface PluginInstallResult {

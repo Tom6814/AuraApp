@@ -10,3 +10,4 @@ crate-type = ["cdylib", "staticlib", "rlib"]
 
 [dependencies]
 md5 = "0.8"
+zip = { version = "2.2", default-features = false, features = ["deflate"] }

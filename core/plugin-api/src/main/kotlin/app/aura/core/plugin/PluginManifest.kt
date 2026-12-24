@@ -6,7 +6,15 @@ enum class PluginType {
     Source,
     Feature,
     AiTool,
-    Script
+    Script,
+    ImageProcessor
+}
+
+enum class PluginRuntime {
+    Declarative,
+    JavaScript,
+    Wasm,
+    HostBuiltIn
 }
 
 enum class PluginPermission(val risk: PluginRisk) {
@@ -18,6 +26,8 @@ enum class PluginPermission(val risk: PluginRisk) {
     UiContribute(PluginRisk.Low),
     ReaderActions(PluginRisk.Medium),
     DownloadControl(PluginRisk.High),
+    ImageProcess(PluginRisk.High),
+    ModelLocal(PluginRisk.Medium),
     LibraryRead(PluginRisk.High),
     LibraryWrite(PluginRisk.High),
     AccountRead(PluginRisk.High),
@@ -39,6 +49,7 @@ data class PluginManifest(
     val name: String,
     val version: String,
     val type: PluginType,
+    val runtime: PluginRuntime = PluginRuntime.Declarative,
     val hostApi: String,
     val minAppVersion: String? = null,
     val publisher: String? = null,

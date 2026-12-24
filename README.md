@@ -11,7 +11,7 @@ JM-Aura 的双模式跨平台客户端：两种模式共享本地直连 JM/Bika 
 - **Android 优先，多平台预留**：优先落地 Android，架构按 Kotlin Multiplatform / Compose Multiplatform 预留桌面与 iOS 扩展空间。
 - **轻量低占用**：目标尽量支持 Android 7（API 24），重点照顾 4GB 内存以下设备。
 - **Kotlin + Rust 混合架构**：Kotlin/Compose 负责产品、UI 与系统能力；Rust 负责边界清晰的高性能核心。
-- **脚本插件系统**：用户可编写 JavaScript 插件扩展数据源、布局、功能、AI 工具和自动化；宿主提供权限、沙箱、审计和回滚。
+- **脚本插件系统**：用户可编写 JavaScript 插件扩展数据源、布局、功能、AI 工具和自动化；WASM 面向多语言高性能插件；第三方插件禁止执行 `.so`/APK 原生代码，系统能力只通过宿主受控接口提供。
 - **AI 看板娘**：用户自填 API Key；AI 不只是聊天，而是能通过受权限约束的工具调用网页版已有能力；看板娘按 Livliv 方向设计。
 
 ## 文档
@@ -25,6 +25,7 @@ JM-Aura 的双模式跨平台客户端：两种模式共享本地直连 JM/Bika 
 7. [实施路线图](docs/07-roadmap.md)
 8. [调研资料摘要](docs/08-research-notes.md)
 9. [给官方服务端的专用 API 需求](docs/09-official-server-api-request.md)
+10. [JM 水印清理与插件化图像处理](docs/10-watermark-removal.md)
 
 ## 当前最重要的开放问题
 
@@ -40,7 +41,7 @@ JM-Aura 的双模式跨平台客户端：两种模式共享本地直连 JM/Bika 
 - `core/provider-aura/`：官方 Aura 服务端控制面 Provider 骨架与本地数据面组合；
 - `core/provider-local/`：本地直连上游数据面实现（Aura/本地两种模式共用）；已包含 JM/哔咔漫画与 JM 小说的搜索、详情、章节协议初版、JM 加密传输与哔咔签名传输；
 - `core/plugin-api/`：插件 manifest、权限、贡献点和宿主生命周期接口；
-- `rust/aura-core/`：Rust 高性能核心起点，目前实现并测试 JM 图片分块数与像素行反置乱算法；
+- `rust/aura-core/`：Rust 高性能核心起点，目前实现并测试 JM 图片分块数、像素行反置乱、水印模板解析/检测和透明反叠加；
 - `.github/workflows/ci.yml`：Android Debug 构建与 Rust 测试 CI。
 
 本地构建：
