@@ -28,6 +28,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -54,6 +55,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val preferences = getSharedPreferences("aura_launch", MODE_PRIVATE)
         val ageConfirmed = preferences.getBoolean("age_confirmed", false)
+        val watermarkRemovalEnabled = preferences.getBoolean("watermark_removal_enabled", false)
         val storedMode = preferences.getString("selected_mode", null)
             ?.let { value -> runCatching { ClientMode.valueOf(value) }.getOrNull() }
 
@@ -62,11 +64,15 @@ class MainActivity : ComponentActivity() {
                 AuraRoot(
                     initialAgeConfirmed = ageConfirmed,
                     initialMode = storedMode,
+                    initialWatermarkRemovalEnabled = watermarkRemovalEnabled,
                     onAgeConfirmed = {
                         preferences.edit().putBoolean("age_confirmed", true).apply()
                     },
                     onModeSelected = { mode ->
                         preferences.edit().putString("selected_mode", mode.name).apply()
+                    },
+                    onWatermarkRemovalChanged = { enabled ->
+                        preferences.edit().putBoolean("watermark_removal_enabled", enabled).apply()
                     },
                 )
             }
@@ -78,12 +84,15 @@ class MainActivity : ComponentActivity() {
 fun AuraRoot(
     initialAgeConfirmed: Boolean,
     initialMode: ClientMode?,
+    initialWatermarkRemovalEnabled: Boolean,
     onAgeConfirmed: () -> Unit,
     onModeSelected: (ClientMode) -> Unit,
+    onWatermarkRemovalChanged: (Boolean) -> Unit,
 ) {
     var ageConfirmed by remember { mutableStateOf(initialAgeConfirmed) }
     var selectedMode by remember { mutableStateOf(initialMode) }
     var showSettings by remember { mutableStateOf(false) }
+    var watermarkRemovalEnabled by remember { mutableStateOf(initialWatermarkRemovalEnabled) }
     val mode = selectedMode
     val context = LocalContext.current
     val providers = remember {
@@ -110,6 +119,11 @@ fun AuraRoot(
                 showSettings -> SettingsScreen(
                     mode = mode,
                     providers = providers,
+                    watermarkRemovalEnabled = watermarkRemovalEnabled,
+                    onWatermarkRemovalChanged = {
+                        watermarkRemovalEnabled = it
+                        onWatermarkRemovalChanged(it)
+                    },
                     onModeSelected = {
                         selectedMode = it
                         onModeSelected(it)
@@ -119,6 +133,7 @@ fun AuraRoot(
                 else -> HomeScreen(
                     mode = mode,
                     providers = providers,
+                    watermarkRemovalEnabled = watermarkRemovalEnabled,
                     onOpenSettings = { showSettings = true },
                 )
             }
@@ -441,6 +456,7 @@ private fun SoftPill(text: String) {
 private fun HomeScreen(
     mode: ClientMode,
     providers: ClientProviderBundle,
+    watermarkRemovalEnabled: Boolean,
     onOpenSettings: () -> Unit,
 ) {
     Column(
@@ -472,6 +488,7 @@ private fun HomeScreen(
         }
         CatalogExperience(
             providers = providers,
+            watermarkRemovalEnabled = watermarkRemovalEnabled,
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
@@ -484,6 +501,8 @@ private fun HomeScreen(
 private fun SettingsScreen(
     mode: ClientMode,
     providers: ClientProviderBundle,
+    watermarkRemovalEnabled: Boolean,
+    onWatermarkRemovalChanged: (Boolean) -> Unit,
     onModeSelected: (ClientMode) -> Unit,
     onBack: () -> Unit,
 ) {
@@ -533,6 +552,38 @@ private fun SettingsScreen(
             selected = mode == ClientMode.Local,
             onClick = { onModeSelected(ClientMode.Local) },
         )
+        Text(
+            text = "图像处理",
+            modifier = Modifier.padding(top = 28.dp),
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+        )
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 12.dp),
+            shape = RoundedCornerShape(22.dp),
+            color = MaterialTheme.colorScheme.surface,
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("JM 水印清理", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "阅读时先进行基础透明水印反叠加；AI 精修和下载后台处理会继续补齐。",
+                        modifier = Modifier.padding(top = 4.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = watermarkRemovalEnabled,
+                    onCheckedChange = onWatermarkRemovalChanged,
+                )
+            }
+        }
         AccountSettingsSection(
             providers = providers,
             modifier = Modifier.padding(top = 28.dp),

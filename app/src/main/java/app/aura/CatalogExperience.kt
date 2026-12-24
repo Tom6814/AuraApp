@@ -56,6 +56,8 @@ import app.aura.core.domain.ComicDetail
 import app.aura.core.domain.ComicSummary
 import app.aura.core.domain.ContentSource
 import coil.compose.AsyncImage
+import coil.compose.SubcomposeAsyncImage
+import coil.compose.SubcomposeAsyncImageContent
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -79,6 +81,7 @@ private sealed interface CatalogDestination {
 @Composable
 fun CatalogExperience(
     providers: ClientProviderBundle,
+    watermarkRemovalEnabled: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -119,6 +122,7 @@ fun CatalogExperience(
             imageLoader = imageLoader,
             comic = current.comic,
             chapterSummary = current.chapter,
+            watermarkRemovalEnabled = watermarkRemovalEnabled,
             modifier = modifier,
             onBack = { destination = CatalogDestination.Detail(current.comic) },
         )
@@ -498,6 +502,7 @@ private fun ComicReaderScreen(
     imageLoader: coil.ImageLoader,
     comic: ComicSummary,
     chapterSummary: ChapterSummary,
+    watermarkRemovalEnabled: Boolean,
     modifier: Modifier,
     onBack: () -> Unit,
 ) {
@@ -536,6 +541,7 @@ private fun ComicReaderScreen(
                         url = page.imageUrl,
                         photoId = page.photoId,
                         scrambleId = page.scrambleId,
+                        removeWatermark = watermarkRemovalEnabled,
                     )
                 }
             }
@@ -549,18 +555,45 @@ private fun ReaderPageImage(
     url: String,
     photoId: String?,
     scrambleId: Long?,
+    removeWatermark: Boolean,
 ) {
-    AsyncImage(
+    SubcomposeAsyncImage(
         model = AuraImageRequest(
             url = url,
             photoId = photoId,
             scrambleId = scrambleId,
+            removeWatermark = removeWatermark,
         ),
         imageLoader = imageLoader,
         contentDescription = null,
         modifier = Modifier.fillMaxWidth(),
         contentScale = ContentScale.FillWidth,
-    )
+    ) {
+        val imageState = painter.state
+        when (imageState) {
+            coil.compose.AsyncImagePainter.State.Empty,
+            is coil.compose.AsyncImagePainter.State.Loading,
+            is coil.compose.AsyncImagePainter.State.Error,
+            -> Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(0.72f)
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (imageState is coil.compose.AsyncImagePainter.State.Error) {
+                    Text(
+                        text = "这一页加载失败",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                } else {
+                    CircularProgressIndicator()
+                }
+            }
+            is coil.compose.AsyncImagePainter.State.Success -> SubcomposeAsyncImageContent()
+        }
+    }
 }
 
 @Composable

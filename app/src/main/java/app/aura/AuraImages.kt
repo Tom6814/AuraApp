@@ -19,6 +19,7 @@ data class AuraImageRequest(
     val url: String,
     val photoId: String?,
     val scrambleId: Long?,
+    val removeWatermark: Boolean = false,
 )
 
 fun auraImageLoader(context: Context): ImageLoader {
@@ -48,13 +49,18 @@ private class JmDescrambleFetcher(
         }
         val decoded = decodeReaderBitmap(bytes)
             ?: error("图片格式无法解码")
-        val output = if (data.needsDescramble()) {
+        val rearranged = if (data.needsDescramble()) {
             val imageName = data.url.substringAfterLast('/').substringBeforeLast('.')
             val episodeId = data.photoId?.toLongOrNull() ?: 0L
             val slices = segmentationNum(episodeId, data.scrambleId ?: 0L, imageName)
             if (slices > 1) descrambleBitmap(decoded, slices) else decoded
         } else {
             decoded
+        }
+        val output = if (data.removeWatermark && data.photoId != null) {
+            WatermarkCleaner.removeBottomLeftWatermark(context, rearranged)
+        } else {
+            rearranged
         }
         DrawableResult(
             drawable = BitmapDrawable(context.resources, output),
