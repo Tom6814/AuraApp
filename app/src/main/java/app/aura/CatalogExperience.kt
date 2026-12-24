@@ -518,8 +518,12 @@ private fun ComicDetailScreen(
     var favoriteBusy by remember(comic.source, comic.id) { mutableStateOf(false) }
     var interactionError by remember(comic.source, comic.id) { mutableStateOf<String?>(null) }
     var comments by remember(comic.source, comic.id) { mutableStateOf<List<ComicComment>>(emptyList()) }
+    var commentsPage by remember(comic.source, comic.id) { mutableStateOf(1) }
+    var commentsHasMore by remember(comic.source, comic.id) { mutableStateOf(false) }
     var commentsLoading by remember(comic.source, comic.id) { mutableStateOf(true) }
+    var commentsLoadingMore by remember(comic.source, comic.id) { mutableStateOf(false) }
     var commentDraft by remember(comic.source, comic.id) { mutableStateOf("") }
+    var replyTarget by remember(comic.source, comic.id) { mutableStateOf<ComicComment?>(null) }
     var commentBusy by remember(comic.source, comic.id) { mutableStateOf(false) }
     var accountCanFavorite by remember(comic.source, comic.id) { mutableStateOf(false) }
     var accountCanComment by remember(comic.source, comic.id) { mutableStateOf(false) }
@@ -549,9 +553,12 @@ private fun ComicDetailScreen(
 
     LaunchedEffect(comic.source, comic.id) {
         commentsLoading = true
-        comments = runCatching {
-            providers.catalog.comments(comic.source, comic.id, 1).items
-        }.getOrDefault(emptyList())
+        val result = runCatching {
+            providers.catalog.comments(comic.source, comic.id, 1)
+        }.getOrNull()
+        comments = result?.items.orEmpty()
+        commentsPage = result?.page ?: 1
+        commentsHasMore = result?.hasMore == true
         commentsLoading = false
     }
 
@@ -721,13 +728,38 @@ private fun ComicDetailScreen(
                         fontWeight = FontWeight.Bold,
                     )
                     if (accountCanComment) {
+                        replyTarget?.let { target ->
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 10.dp),
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(start = 12.dp, end = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = "回复 ${target.author}",
+                                        modifier = Modifier.weight(1f),
+                                        style = MaterialTheme.typography.labelLarge,
+                                    )
+                                    TextButton(onClick = { replyTarget = null }) {
+                                        Text("取消")
+                                    }
+                                }
+                            }
+                        }
                         OutlinedTextField(
                             value = commentDraft,
                             onValueChange = { commentDraft = it },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(top = 10.dp),
-                            placeholder = { Text("写下你的想法") },
+                            placeholder = {
+                                Text(replyTarget?.let { "回复 ${it.author}" } ?: "写下你的想法")
+                            },
                             minLines = 2,
                             maxLines = 4,
                             shape = RoundedCornerShape(18.dp),
@@ -739,9 +771,18 @@ private fun ComicDetailScreen(
                                         commentBusy = true
                                         interactionError = null
                                         try {
-                                            providers.account.postComment(comic.source, comic.id, commentDraft)
+                                            providers.account.postComment(
+                                                comic.source,
+                                                comic.id,
+                                                commentDraft,
+                                                replyTo = replyTarget?.id,
+                                            )
                                             commentDraft = ""
-                                            comments = providers.catalog.comments(comic.source, comic.id, 1).items
+                                            replyTarget = null
+                                            val firstPage = providers.catalog.comments(comic.source, comic.id, 1)
+                                            comments = firstPage.items
+                                            commentsPage = firstPage.page
+                                            commentsHasMore = firstPage.hasMore
                                         } catch (exception: Exception) {
                                             interactionError = exception.message ?: "评论发送失败"
                                         } finally {
@@ -756,7 +797,8 @@ private fun ComicDetailScreen(
                             shape = RoundedCornerShape(16.dp),
                         ) {
                             Text(if (commentBusy) "发送中…" else "发送评论")
-                        }                    } else {
+                        }
+                    } else {
                         Text(
                             text = if (comic.source == ContentSource.Copy) {
                                 "拷贝漫画评论暂时只支持阅读；写评论接口还在确认。"
@@ -781,7 +823,7 @@ private fun ComicDetailScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             style = MaterialTheme.typography.bodyMedium,
                         )
-                        else -> comments.take(12).forEach { comment ->
+                        else -> comments.forEach { comment ->
                             Surface(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -814,20 +856,63 @@ private fun ComicDetailScreen(
                                         modifier = Modifier.padding(top = 7.dp),
                                         style = MaterialTheme.typography.bodyMedium,
                                     )
-                                    if (comment.likes > 0 || comment.replyCount > 0) {
-                                        Text(
-                                            text = buildString {
-                                                if (comment.likes > 0) append("赞 ${comment.likes}")
-                                                if (comment.likes > 0 && comment.replyCount > 0) append(" · ")
-                                                if (comment.replyCount > 0) append("回复 ${comment.replyCount}")
-                                            },
-                                            modifier = Modifier.padding(top = 7.dp),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
+                                    Row(
+                                        modifier = Modifier.padding(top = 7.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        if (comment.likes > 0 || comment.replyCount > 0) {
+                                            Text(
+                                                text = buildString {
+                                                    if (comment.likes > 0) append("赞 ${comment.likes}")
+                                                    if (comment.likes > 0 && comment.replyCount > 0) append(" · ")
+                                                    if (comment.replyCount > 0) append("回复 ${comment.replyCount}")
+                                                },
+                                                modifier = Modifier.weight(1f),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        } else {
+                                            Spacer(modifier = Modifier.weight(1f))
+                                        }
+                                        if (accountCanComment) {
+                                            TextButton(onClick = { replyTarget = comment }) {
+                                                Text("回复")
+                                            }
+                                        }
                                     }
                                 }
                             }
+                        }
+                    }
+                    if (!commentsLoading && commentsHasMore) {
+                        TextButton(
+                            onClick = {
+                                if (!commentsLoadingMore) {
+                                    scope.launch {
+                                        commentsLoadingMore = true
+                                        interactionError = null
+                                        try {
+                                            val nextPage = providers.catalog.comments(
+                                                comic.source,
+                                                comic.id,
+                                                commentsPage + 1,
+                                            )
+                                            comments = (comments + nextPage.items).distinctBy { it.id }
+                                            commentsPage = nextPage.page
+                                            commentsHasMore = nextPage.hasMore
+                                        } catch (exception: Exception) {
+                                            interactionError = exception.message ?: "更多评论加载失败"
+                                        } finally {
+                                            commentsLoadingMore = false
+                                        }
+                                    }
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 8.dp),
+                        ) {
+                            Text(if (commentsLoadingMore) "加载中…" else "加载更多评论")
                         }
                     }
                     Spacer(modifier = Modifier.height(24.dp))
