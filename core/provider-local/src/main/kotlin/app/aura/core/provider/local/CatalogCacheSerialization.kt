@@ -8,6 +8,9 @@ import app.aura.core.domain.ComicDetail
 import app.aura.core.domain.ComicSummary
 import app.aura.core.domain.ContentSource
 import app.aura.core.domain.HomeSection
+import app.aura.core.domain.NovelChapter
+import app.aura.core.domain.NovelDetail
+import app.aura.core.domain.NovelSummary
 import app.aura.core.domain.PagedResult
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -20,6 +23,85 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 
+
+fun encodeNovelPage(result: PagedResult<NovelSummary>): String {
+    return buildJsonObject {
+        put("page", result.page)
+        put("hasMore", result.hasMore)
+        put("items", JsonArray(result.items.map(::encodeNovelSummary)))
+    }.toString()
+}
+
+fun decodeNovelPage(text: String): PagedResult<NovelSummary>? {
+    val root = runCatching { Json.parseToJsonElement(text) as? JsonObject }.getOrNull() ?: return null
+    val items = (root["items"] as? JsonArray)?.mapNotNull(::decodeNovelSummary) ?: return null
+    return PagedResult(
+        items = items,
+        page = root.int("page") ?: 1,
+        hasMore = root.bool("hasMore") ?: false,
+    )
+}
+
+fun encodeNovelDetail(detail: NovelDetail): String {
+    return buildJsonObject {
+        put("summary", encodeNovelSummary(detail.summary))
+        put("description", detail.description.orEmpty())
+        put("chapters", JsonArray(detail.chapters.map(::encodeChapterSummary)))
+    }.toString()
+}
+
+fun decodeNovelDetail(text: String): NovelDetail? {
+    val root = runCatching { Json.parseToJsonElement(text) as? JsonObject }.getOrNull() ?: return null
+    val summary = decodeNovelSummary(root["summary"] ?: return null) ?: return null
+    return NovelDetail(
+        summary = summary,
+        description = root.string("description").ifBlank { null },
+        chapters = (root["chapters"] as? JsonArray)?.mapNotNull(::decodeChapterSummary).orEmpty(),
+    )
+}
+
+fun encodeNovelChapter(chapter: NovelChapter): String {
+    return buildJsonObject {
+        put("id", chapter.id)
+        put("novelId", chapter.novelId.orEmpty())
+        put("title", chapter.title)
+        put("content", chapter.content)
+    }.toString()
+}
+
+fun decodeNovelChapter(text: String): NovelChapter? {
+    val root = runCatching { Json.parseToJsonElement(text) as? JsonObject }.getOrNull() ?: return null
+    return NovelChapter(
+        id = root.string("id"),
+        novelId = root.string("novelId").ifBlank { null },
+        title = root.string("title"),
+        content = root.string("content"),
+    )
+}
+
+private fun encodeNovelSummary(novel: NovelSummary): JsonObject {
+    return buildJsonObject {
+        put("id", novel.id)
+        put("source", novel.source.name)
+        put("title", novel.title)
+        novel.coverUrl?.let { put("coverUrl", it) }
+        novel.author?.let { put("author", it) }
+        novel.category?.let { put("category", it) }
+    }
+}
+
+private fun decodeNovelSummary(element: kotlinx.serialization.json.JsonElement): NovelSummary? {
+    val obj = element as? JsonObject ?: return null
+    val source = runCatching { ContentSource.valueOf(obj.string("source")) }.getOrNull() ?: return null
+    return NovelSummary(
+        id = obj.string("id"),
+        source = source,
+        title = obj.string("title"),
+        coverUrl = obj.string("coverUrl").ifBlank { null },
+        author = obj.string("author").ifBlank { null },
+        category = obj.string("category").ifBlank { null },
+    )
+}
 
 fun encodeHomeSections(sections: List<HomeSection>): String {
     return JsonArray(sections.map { section ->

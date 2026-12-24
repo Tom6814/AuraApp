@@ -150,35 +150,62 @@ class LocalProviderFactory(
 
     private inner class LocalNovelProvider : NovelProvider {
         override suspend fun list(source: ContentSource, page: Int): PagedResult<NovelSummary> {
-            return when (source) {
-                ContentSource.Jm -> jmNovelProvider.list(page)
+            val safePage = page.coerceAtLeast(1)
+            val key = "novel-list:${source.name}:$safePage"
+            cacheGet(key, HOME_CACHE_TTL_MILLIS)?.let(::decodeNovelPage)?.let { return it }
+            val result = when (source) {
+                ContentSource.Jm -> jmNovelProvider.list(safePage)
                 ContentSource.Bika -> notImplemented("Bika novels")
                 ContentSource.Copy -> notImplemented("Copy novels")
             }
+            cachePut(key, encodeNovelPage(result))
+            return result
         }
 
         override suspend fun search(source: ContentSource, query: String, page: Int): PagedResult<NovelSummary> {
-            return when (source) {
-                ContentSource.Jm -> jmNovelProvider.search(query, page)
+            val safePage = page.coerceAtLeast(1)
+            val normalizedQuery = query.trim().lowercase()
+            val key = "novel-search:${source.name}:$normalizedQuery:$safePage"
+            cacheGet(key, SEARCH_CACHE_TTL_MILLIS)?.let(::decodeNovelPage)?.let { return it }
+            val result = when (source) {
+                ContentSource.Jm -> jmNovelProvider.search(query, safePage)
                 ContentSource.Bika -> notImplemented("Bika novels")
                 ContentSource.Copy -> notImplemented("Copy novels")
             }
+            cachePut(key, encodeNovelPage(result))
+            return result
         }
 
         override suspend fun novel(source: ContentSource, id: String): NovelDetail {
-            return when (source) {
+            val key = "novel:${source.name}:$id"
+            cacheGet(key, DETAIL_CACHE_TTL_MILLIS)?.let(::decodeNovelDetail)?.let { return it }
+            val result = when (source) {
                 ContentSource.Jm -> jmNovelProvider.novel(id)
                 ContentSource.Bika -> notImplemented("Bika novels")
                 ContentSource.Copy -> notImplemented("Copy novels")
             }
+            cachePut(key, encodeNovelDetail(result))
+            return result
         }
 
         override suspend fun chapter(source: ContentSource, id: String, language: String): NovelChapter {
-            return when (source) {
+            val key = "novel-chapter:${source.name}:$id:$language"
+            cacheGet(key, CHAPTER_CACHE_TTL_MILLIS)?.let(::decodeNovelChapter)?.let { return it }
+            val result = when (source) {
                 ContentSource.Jm -> jmNovelProvider.chapter(id, language)
                 ContentSource.Bika -> notImplemented("Bika novels")
                 ContentSource.Copy -> notImplemented("Copy novels")
             }
+            cachePut(key, encodeNovelChapter(result))
+            return result
+        }
+
+        private suspend fun cacheGet(key: String, ttlMillis: Long): String? {
+            return runCatching { catalogCacheStore.get(key, ttlMillis, nowEpochMillis()) }.getOrNull()
+        }
+
+        private suspend fun cachePut(key: String, value: String) {
+            runCatching { catalogCacheStore.put(key, value, nowEpochMillis()) }
         }
     }
 

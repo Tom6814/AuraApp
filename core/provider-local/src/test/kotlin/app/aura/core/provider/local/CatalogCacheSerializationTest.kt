@@ -8,6 +8,9 @@ import app.aura.core.domain.ComicDetail
 import app.aura.core.domain.ComicSummary
 import app.aura.core.domain.ContentSource
 import app.aura.core.domain.HomeSection
+import app.aura.core.domain.NovelChapter
+import app.aura.core.domain.NovelDetail
+import app.aura.core.domain.NovelSummary
 import app.aura.core.domain.PagedResult
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -85,6 +88,34 @@ class CatalogCacheSerializationTest {
         )
 
         assertEquals(page, decodeCommentPage(encodeCommentPage(page)))
+    }
+
+    @Test
+    fun novelRoundTrips() {
+        val summary = NovelSummary(
+            id = "88",
+            source = ContentSource.Jm,
+            title = "测试小说",
+            coverUrl = "https://img.example/novel.jpg",
+            author = "作者",
+            category = "剧情",
+        )
+        val page = PagedResult(items = listOf(summary), page = 1, hasMore = true)
+        val detail = NovelDetail(
+            summary = summary,
+            description = "简介",
+            chapters = listOf(ChapterSummary("801", "第一章", 0)),
+        )
+        val chapter = NovelChapter(
+            id = "801",
+            novelId = "88",
+            title = "第一章",
+            content = "正文",
+        )
+
+        assertEquals(page, decodeNovelPage(encodeNovelPage(page)))
+        assertEquals(detail, decodeNovelDetail(encodeNovelDetail(detail)))
+        assertEquals(chapter, decodeNovelChapter(encodeNovelChapter(chapter)))
     }
 
     @Test

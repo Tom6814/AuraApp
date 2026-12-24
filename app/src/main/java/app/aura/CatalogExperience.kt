@@ -68,6 +68,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.aura.core.domain.ChapterDetail
 import app.aura.core.domain.ChapterSummary
 import app.aura.core.domain.ClientProviderBundle
@@ -76,6 +77,9 @@ import app.aura.core.domain.ComicDetail
 import app.aura.core.domain.ComicSummary
 import app.aura.core.domain.ContentSource
 import app.aura.core.domain.HomeSection
+import app.aura.core.domain.NovelChapter
+import app.aura.core.domain.NovelDetail
+import app.aura.core.domain.NovelSummary
 import app.aura.core.domain.ReadingHistory
 import android.app.Activity
 import android.content.Context
@@ -95,6 +99,7 @@ private class CatalogBrowseState {
     var query by mutableStateOf("")
     var source by mutableStateOf(ContentSource.Jm)
     var results by mutableStateOf<List<ComicSummary>>(emptyList())
+    var novelResults by mutableStateOf<List<NovelSummary>>(emptyList())
     var loading by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
     var searched by mutableStateOf(false)
@@ -117,7 +122,13 @@ sealed interface CatalogOpenRequest {
 private sealed interface CatalogDestination {
     data object Browse : CatalogDestination
     data class Detail(val comic: ComicSummary) : CatalogDestination
+    data class NovelDetail(val novel: NovelSummary) : CatalogDestination
     data class Reader(val comic: ComicSummary, val chapter: ChapterSummary, val initialPageIndex: Int = 0) : CatalogDestination
+    data class NovelReader(
+        val novel: NovelSummary,
+        val chapter: ChapterSummary,
+        val chapters: List<ChapterSummary>,
+    ) : CatalogDestination
 }
 
 @Composable
@@ -144,14 +155,18 @@ fun CatalogExperience(
     }
 
     LaunchedEffect(destination) {
-        onReaderActiveChanged(destination is CatalogDestination.Reader)
+        onReaderActiveChanged(
+            destination is CatalogDestination.Reader || destination is CatalogDestination.NovelReader,
+        )
     }
 
     if (destination != CatalogDestination.Browse) {
         BackHandler {
             destination = when (val current = destination) {
                 is CatalogDestination.Reader -> CatalogDestination.Detail(current.comic)
+                is CatalogDestination.NovelReader -> CatalogDestination.NovelDetail(current.novel)
                 is CatalogDestination.Detail -> CatalogDestination.Browse
+                is CatalogDestination.NovelDetail -> CatalogDestination.Browse
                 CatalogDestination.Browse -> CatalogDestination.Browse
             }
         }
@@ -164,6 +179,17 @@ fun CatalogExperience(
             state = browseState,
             modifier = modifier,
             onOpenComic = { destination = CatalogDestination.Detail(it) },
+            onOpenNovel = { destination = CatalogDestination.NovelDetail(it) },
+        )
+        is CatalogDestination.NovelDetail -> NovelDetailScreen(
+            providers = providers,
+            imageLoader = imageLoader,
+            novel = current.novel,
+            modifier = modifier,
+            onBack = { destination = CatalogDestination.Browse },
+            onOpenChapter = { chapter, chapters ->
+                destination = CatalogDestination.NovelReader(current.novel, chapter, chapters)
+            },
         )
         is CatalogDestination.Detail -> ComicDetailScreen(
             providers = providers,
@@ -174,6 +200,14 @@ fun CatalogExperience(
             onOpenChapter = { chapter ->
                 destination = CatalogDestination.Reader(current.comic, chapter)
             },
+        )
+        is CatalogDestination.NovelReader -> NovelReaderScreen(
+            providers = providers,
+            novel = current.novel,
+            initialChapter = current.chapter,
+            chapters = current.chapters,
+            modifier = modifier,
+            onBack = { destination = CatalogDestination.NovelDetail(current.novel) },
         )
         is CatalogDestination.Reader -> ComicReaderScreen(
             providers = providers,
@@ -195,8 +229,15 @@ private fun CatalogBrowseScreen(
     state: CatalogBrowseState,
     modifier: Modifier,
     onOpenComic: (ComicSummary) -> Unit,
+    onOpenNovel: (NovelSummary) -> Unit,
 ) {
     LaunchedEffect(state.source) {
+        state.results = emptyList()
+        state.novelResults = emptyList()
+        state.searched = false
+        state.error = null
+        state.page = 1
+        state.hasMore = false
         state.homeLoading = true
         state.homeError = null
         try {
@@ -225,17 +266,35 @@ private fun CatalogBrowseScreen(
             try {
                 val page = if (loadMore) state.page + 1 else 1
                 val result = providers.catalog.search(state.source, state.query.trim(), page)
+                val novelResult = if (state.source == ContentSource.Jm) {
+                    runCatching {
+                        providers.novel.search(state.source, state.query.trim(), page)
+                    }.getOrNull()
+                } else {
+                    null
+                }
                 state.results = if (loadMore) {
                     (state.results + result.items).distinctBy { "${it.source}:${it.id}" }
                 } else {
                     result.items
                 }
+                state.novelResults = if (state.source == ContentSource.Jm) {
+                    val items = novelResult?.items.orEmpty()
+                    if (loadMore) {
+                        (state.novelResults + items).distinctBy { "${it.source}:${it.id}" }
+                    } else {
+                        items
+                    }
+                } else {
+                    emptyList()
+                }
                 state.page = page
-                state.hasMore = result.hasMore
+                state.hasMore = result.hasMore || novelResult?.hasMore == true
             } catch (exception: Exception) {
                 state.error = exception.message ?: "搜索失败"
                 if (!loadMore) {
                     state.results = emptyList()
+                    state.novelResults = emptyList()
                 }
             } finally {
                 state.loading = false
@@ -332,7 +391,38 @@ private fun CatalogBrowseScreen(
                     )
                 }
             }
-            state.results.isNotEmpty() -> {
+            state.results.isNotEmpty() || state.novelResults.isNotEmpty() -> {
+                if (state.novelResults.isNotEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "novel-results-title") {
+                        Text(
+                            text = "小说",
+                            modifier = Modifier.padding(top = 8.dp),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    items(
+                        state.novelResults,
+                        key = { "novel:${it.source}:${it.id}" },
+                        span = { GridItemSpan(maxLineSpan) },
+                    ) { novel ->
+                        NovelResultCard(
+                            novel = novel,
+                            imageLoader = imageLoader,
+                            onClick = { onOpenNovel(novel) },
+                        )
+                    }
+                }
+                if (state.results.isNotEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "comic-results-title") {
+                        Text(
+                            text = "漫画",
+                            modifier = Modifier.padding(top = 8.dp),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
                 items(state.results, key = { "${it.source}:${it.id}" }) { comic ->
                     ComicResultCard(
                         comic = comic,
@@ -499,6 +589,448 @@ private fun ComicResultCard(
             }
         }
     }
+}
+
+@Composable
+private fun NovelResultCard(
+    novel: NovelSummary,
+    imageLoader: coil.ImageLoader,
+    onClick: () -> Unit,
+) {
+    Card(
+        onClick = onClick,
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+    ) {
+        Row(
+            modifier = Modifier.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(width = 54.dp, height = 74.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+            ) {
+                if (!novel.coverUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = novel.coverUrl,
+                        imageLoader = imageLoader,
+                        contentDescription = novel.title,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop,
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = 12.dp),
+            ) {
+                Text(
+                    text = novel.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = listOfNotNull(novel.author, novel.category).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "JM 小说" },
+                    modifier = Modifier.padding(top = 5.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Text(
+                text = "小说",
+                color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.labelLarge,
+            )
+        }
+    }
+}
+
+@Composable
+private fun NovelDetailScreen(
+    providers: ClientProviderBundle,
+    imageLoader: coil.ImageLoader,
+    novel: NovelSummary,
+    modifier: Modifier,
+    onBack: () -> Unit,
+    onOpenChapter: (ChapterSummary, List<ChapterSummary>) -> Unit,
+) {
+    var detail by remember(novel.source, novel.id) { mutableStateOf<NovelDetail?>(null) }
+    var loading by remember(novel.source, novel.id) { mutableStateOf(true) }
+    var error by remember(novel.source, novel.id) { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(novel.source, novel.id) {
+        loading = true
+        error = null
+        try {
+            detail = providers.novel.novel(novel.source, novel.id)
+        } catch (exception: Exception) {
+            error = exception.message ?: "小说详情加载失败"
+        } finally {
+            loading = false
+        }
+    }
+
+    Column(modifier = modifier.fillMaxSize()) {
+        DetailTopBar(title = novel.title, onBack = onBack)
+        when {
+            loading -> LoadingBlock(modifier = Modifier.fillMaxSize())
+            error != null -> EmptyBlock(
+                title = "小说暂时打不开",
+                body = error.orEmpty(),
+                modifier = Modifier.fillMaxSize(),
+            )
+            else -> {
+                val loaded = detail
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    Row(modifier = Modifier.padding(top = 8.dp)) {
+                        Card(
+                            shape = RoundedCornerShape(22.dp),
+                            modifier = Modifier.size(width = 118.dp, height = 164.dp),
+                        ) {
+                            if (!novel.coverUrl.isNullOrBlank()) {
+                                AsyncImage(
+                                    model = novel.coverUrl,
+                                    imageLoader = imageLoader,
+                                    contentDescription = novel.title,
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentScale = ContentScale.Crop,
+                                )
+                            }
+                        }
+                        Column(modifier = Modifier.padding(start = 16.dp)) {
+                            Text(
+                                text = loaded?.summary?.title?.ifBlank { novel.title } ?: novel.title,
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            val author = loaded?.summary?.author ?: novel.author
+                            if (!author.isNullOrBlank()) {
+                                Text(
+                                    text = author,
+                                    modifier = Modifier.padding(top = 8.dp),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Text(
+                                text = "JM 小说 · 直连",
+                                modifier = Modifier.padding(top = 10.dp),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                    val description = loaded?.description
+                    if (!description.isNullOrBlank()) {
+                        Text(
+                            text = cleanNovelText(description),
+                            modifier = Modifier.padding(top = 18.dp),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Text(
+                        text = "章节",
+                        modifier = Modifier.padding(top = 24.dp),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    val chapters = loaded?.chapters.orEmpty()
+                    if (chapters.isEmpty()) {
+                        Text(
+                            text = "暂时没有取到章节。",
+                            modifier = Modifier.padding(top = 12.dp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                    chapters.forEach { chapter ->
+                        Surface(
+                            onClick = { onOpenChapter(chapter, chapters) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 10.dp),
+                            shape = RoundedCornerShape(18.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            tonalElevation = 1.dp,
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = chapter.title,
+                                    modifier = Modifier.weight(1f),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                )
+                                Text(
+                                    text = "阅读",
+                                    color = MaterialTheme.colorScheme.primary,
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(24.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NovelReaderScreen(
+    providers: ClientProviderBundle,
+    novel: NovelSummary,
+    initialChapter: ChapterSummary,
+    chapters: List<ChapterSummary>,
+    modifier: Modifier,
+    onBack: () -> Unit,
+) {
+    var currentChapter by remember(initialChapter.id) { mutableStateOf(initialChapter) }
+    var chapter by remember(currentChapter.id) { mutableStateOf<NovelChapter?>(null) }
+    var loading by remember(currentChapter.id) { mutableStateOf(true) }
+    var error by remember(currentChapter.id) { mutableStateOf<String?>(null) }
+    var controlsVisible by remember(initialChapter.id) { mutableStateOf(true) }
+    val scrollState = rememberScrollState()
+    val scope = rememberCoroutineScope()
+    val view = LocalView.current
+    val currentIndex = chapters.indexOfFirst { it.id == currentChapter.id }.coerceAtLeast(0)
+    val previousChapter = chapters.getOrNull(currentIndex - 1)
+    val nextChapter = chapters.getOrNull(currentIndex + 1)
+
+    LaunchedEffect(currentChapter.id) {
+        loading = true
+        error = null
+        chapter = null
+        try {
+            chapter = providers.novel.chapter(novel.source, currentChapter.id)
+            scrollState.scrollTo(0)
+        } catch (exception: Exception) {
+            error = exception.message ?: "小说章节加载失败"
+        } finally {
+            loading = false
+        }
+    }
+
+    DisposableEffect(controlsVisible) {
+        val activity = view.context.findActivity()
+        val window = activity?.window
+        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+        controller?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (controlsVisible) {
+            controller?.show(WindowInsetsCompat.Type.systemBars())
+        } else {
+            controller?.hide(WindowInsetsCompat.Type.systemBars())
+        }
+        onDispose {
+            controller?.show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
+    fun openChapter(target: ChapterSummary) {
+        currentChapter = target
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .pointerInput(currentChapter.id) {
+                detectTapGestures {
+                    controlsVisible = !controlsVisible
+                }
+            },
+    ) {
+        when {
+            loading -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+            }
+            error != null -> Box(modifier = Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = "这一章暂时打不开",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = error.orEmpty(),
+                        modifier = Modifier.padding(top = 8.dp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium,
+                        textAlign = TextAlign.Center,
+                    )
+                    TextButton(onClick = onBack, modifier = Modifier.padding(top = 14.dp)) {
+                        Text("返回详情")
+                    }
+                }
+            }
+            else -> Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(scrollState)
+                    .padding(horizontal = 24.dp)
+                    .padding(top = 104.dp, bottom = 118.dp),
+            ) {
+                Text(
+                    text = chapter?.title?.ifBlank { currentChapter.title } ?: currentChapter.title,
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = cleanNovelText(chapter?.content.orEmpty()).ifBlank { "这一章暂时没有正文。" },
+                    modifier = Modifier.padding(top = 22.dp),
+                    style = MaterialTheme.typography.bodyLarge.copy(
+                        fontSize = 18.sp,
+                        lineHeight = 30.sp,
+                    ),
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+            }
+        }
+
+        AnimatedVisibility(
+            visible = controlsVisible,
+            modifier = Modifier.align(Alignment.TopCenter),
+            enter = fadeIn() + slideInVertically { -it },
+            exit = fadeOut() + slideOutVertically { -it },
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                MaterialTheme.colorScheme.background,
+                                MaterialTheme.colorScheme.background.copy(alpha = 0f),
+                            ),
+                        ),
+                    )
+                    .statusBarsPadding()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Surface(
+                        onClick = onBack,
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_nav_back),
+                            contentDescription = "返回",
+                            modifier = Modifier.padding(9.dp).size(21.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Column(modifier = Modifier.padding(start = 12.dp).weight(1f)) {
+                        Text(
+                            text = currentChapter.title,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = novel.title,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+
+        AnimatedVisibility(
+            visible = controlsVisible,
+            modifier = Modifier.align(Alignment.BottomCenter),
+            enter = fadeIn() + slideInVertically { it },
+            exit = fadeOut() + slideOutVertically { it },
+        ) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 18.dp, vertical = 12.dp),
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                tonalElevation = 3.dp,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(
+                        onClick = { previousChapter?.let(::openChapter) },
+                        enabled = previousChapter != null,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("上一章")
+                    }
+                    Text(
+                        text = "${currentIndex + 1}/${chapters.size.coerceAtLeast(1)}",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    TextButton(
+                        onClick = { nextChapter?.let(::openChapter) },
+                        enabled = nextChapter != null,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("下一章")
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun cleanNovelText(raw: String): String {
+    var text = raw
+        .replace(Regex("(?i)<br\\s*/?>"), "\n")
+        .replace(Regex("(?i)</p\\s*>"), "\n\n")
+        .replace(Regex("<[^>]+>"), "")
+    text = text
+        .replace("&nbsp;", " ")
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&hellip;", "…")
+        .replace("&mdash;", "—")
+        .replace("&ndash;", "–")
+        .replace("&ldquo;", "“")
+        .replace("&rdquo;", "”")
+        .replace("&lsquo;", "‘")
+        .replace("&rsquo;", "’")
+    text = Regex("&#(x?[0-9A-Fa-f]+);").replace(text) { match ->
+        val value = match.groupValues[1]
+        val codePoint = runCatching {
+            if (value.startsWith("x", ignoreCase = true)) {
+                value.drop(1).toInt(16)
+            } else {
+                value.toInt(10)
+            }
+        }.getOrNull()
+        codePoint?.let { runCatching { String(Character.toChars(it)) }.getOrNull() } ?: match.value
+    }
+    return text
+        .replace(Regex("\\n[ \\t]+"), "\n")
+        .replace(Regex("\\n{3,}"), "\n\n")
+        .trim()
 }
 
 @Composable
