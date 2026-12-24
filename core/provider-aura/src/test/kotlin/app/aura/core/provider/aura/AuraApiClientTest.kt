@@ -43,7 +43,7 @@ class AuraApiClientTest {
 
         val session = client.login(
             Credentials("tom", "secret"),
-            DeviceInfo("device-1", "android", "Pixel", "0.3.0"),
+            DeviceInfo(deviceId = "device-1", name = "Pixel", platform = "android", appVersion = "0.3.0"),
         )
 
         assertEquals("access-1", session.accessToken)
