@@ -69,42 +69,102 @@ private class JmDescrambleFetcher(
     private val client: OkHttpClient,
 ) : Fetcher {
     override suspend fun fetch(): DrawableResult = withContext(Dispatchers.IO) {
-        val localFile = data.localPath?.let { path -> java.io.File(path) }
-        val bytes = if (localFile != null && localFile.exists() && localFile.length() > 0) {
-            localFile.readBytes()
+        val cacheKey = processedCacheKey()
+        val cached = readProcessedCache(context, cacheKey)
+        val output: Bitmap
+        var dataSource = DataSource.DISK
+        if (cached != null) {
+            ReaderImageMetrics.record(data.url, cached.width, cached.height)
+            output = cached
         } else {
-            val request = Request.Builder()
-                .url(data.url)
-                .header("User-Agent", JM_USER_AGENT)
-                .build()
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    error("图片请求失败：HTTP ${response.code}")
+            dataSource = DataSource.NETWORK
+            val localFile = data.localPath?.let { path -> java.io.File(path) }
+            val bytes = if (localFile != null && localFile.exists() && localFile.length() > 0) {
+                localFile.readBytes()
+            } else {
+                val request = Request.Builder()
+                    .url(data.url)
+                    .header("User-Agent", JM_USER_AGENT)
+                    .build()
+                client.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) {
+                        error("图片请求失败：HTTP ${response.code}")
+                    }
+                    response.body?.bytes() ?: error("图片响应为空")
                 }
-                response.body?.bytes() ?: error("图片响应为空")
             }
-        }
-        val decoded = decodeReaderBitmap(bytes)
-            ?: error("图片格式无法解码")
-        ReaderImageMetrics.record(data.url, decoded.width, decoded.height)
-        val rearranged = if (data.needsDescramble()) {
-            val imageName = data.url.substringAfterLast('/').substringBeforeLast('.')
-            val episodeId = data.photoId?.toLongOrNull() ?: 0L
-            val slices = segmentationNum(episodeId, data.scrambleId ?: 0L, imageName)
-            if (slices > 1) descrambleBitmap(decoded, slices) else decoded
-        } else {
-            decoded
-        }
-        val output = if (data.removeWatermark && data.photoId != null) {
-            WatermarkCleaner.removeBottomLeftWatermark(context, rearranged)
-        } else {
-            rearranged
+            val decoded = decodeReaderBitmap(bytes)
+                ?: error("图片格式无法解码")
+            ReaderImageMetrics.record(data.url, decoded.width, decoded.height)
+            val rearranged = if (data.needsDescramble()) {
+                val imageName = data.url.substringAfterLast('/').substringBeforeLast('.')
+                val episodeId = data.photoId?.toLongOrNull() ?: 0L
+                val slices = segmentationNum(episodeId, data.scrambleId ?: 0L, imageName)
+                if (slices > 1) descrambleBitmap(decoded, slices) else decoded
+            } else {
+                decoded
+            }
+            output = if (data.removeWatermark && data.photoId != null) {
+                WatermarkCleaner.removeBottomLeftWatermark(context, rearranged)
+            } else {
+                rearranged
+            }
+            runCatching { writeProcessedCache(context, cacheKey, output) }
         }
         DrawableResult(
             drawable = BitmapDrawable(context.resources, output),
             isSampled = false,
-            dataSource = DataSource.NETWORK,
+            dataSource = dataSource,
         )
+    }
+
+    private fun processedCacheKey(): String {
+        val raw = listOf(
+            data.url,
+            data.scrambleId?.toString().orEmpty(),
+            data.photoId.orEmpty(),
+            if (data.removeWatermark) "wm1" else "wm0",
+            if (data.localPath != null) "local:${java.io.File(data.localPath).lastModified()}" else "net",
+        ).joinToString("|")
+        val digest = MessageDigest.getInstance("SHA-256").digest(raw.toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { byte -> "%02x".format(byte) }.take(32)
+    }
+
+    private fun cacheDirectory(context: Context): java.io.File {
+        return context.cacheDir.resolve("processed_images").apply { mkdirs() }
+    }
+
+    private fun readProcessedCache(context: Context, key: String): Bitmap? {
+        val file = java.io.File(cacheDirectory(context), "$key.img")
+        if (!file.exists() || file.length() <= 0L) {
+            return null
+        }
+        val bytes = runCatching { file.readBytes() }.getOrNull() ?: return null
+        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+        file.setLastModified(System.currentTimeMillis())
+        return bitmap
+    }
+
+    private fun writeProcessedCache(context: Context, key: String, bitmap: Bitmap) {
+        val dir = cacheDirectory(context)
+        val file = java.io.File(dir, "$key.img")
+        val stream = java.io.ByteArrayOutputStream()
+        bitmap.compress(Bitmap.CompressFormat.JPEG, 92, stream)
+        file.writeBytes(stream.toByteArray())
+        trimProcessedCache(dir)
+    }
+
+    private fun trimProcessedCache(dir: java.io.File) {
+        val files = dir.listFiles()?.filter { it.isFile }?.sortedBy { it.lastModified() } ?: return
+        var total = files.sumOf { it.length() }
+        val cap = 160L * 1024L * 1024L
+        for (file in files) {
+            if (total <= cap) {
+                break
+            }
+            total -= file.length()
+            file.delete()
+        }
     }
 
     private fun AuraImageRequest.needsDescramble(): Boolean {
