@@ -2,6 +2,8 @@
 
 AuraApp 可以只使用 JM-Aura 当前 API 做出基础 Aura 模式，但为了移动端体验、可靠性和后续同步，建议补一组小型、向后兼容的客户端 API。
 
+> 更新：Aura 模式已改为混合架构，目录/图片/App 本地下载默认由客户端直连上游，服务端 API 聚焦控制面。本文保留为背景资料；与服务端协调时以 [09-official-server-api-request](09-official-server-api-request.md) 为准。
+
 ## 1. 当前后端已有能力
 
 JM-Aura 当前已有：

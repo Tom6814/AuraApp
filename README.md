@@ -1,12 +1,12 @@
 # AuraApp
 
-JM-Aura 的双模式跨平台客户端：既能连接固定的官方 **JM-Aura 服务端**，也能在**本地模式**下直连 JM/Bika。
+JM-Aura 的双模式跨平台客户端：两种模式共享本地直连 JM/Bika 的数据面核心；Aura 模式额外连接固定的官方服务端获取账号、同步和社区能力。
 
 > 当前阶段：项目骨架与技术验证。产品需求、架构和官方服务端 API 需求仍在迭代。
 
 ## 核心方向
 
-- **Aura 模式**：客户端连接固定官方 JM-Aura 服务端，使用服务端账号、同步、社区、投票、统计与 MCP 能力。
+- **Aura 模式**：首页、搜索、详情、阅读和本地下载默认仍走客户端本地直连核心；固定官方 JM-Aura 服务端只承担 Aura 账号、历史/设置同步、社区、投票、统计、MCP 与服务器代下载等控制面能力。
 - **本地模式**：客户端不经过 JM-Aura，直接访问 JM/Bika；用户自由登录自己的上游账号。
 - **Android 优先，多平台预留**：优先落地 Android，架构按 Kotlin Multiplatform / Compose Multiplatform 预留桌面与 iOS 扩展空间。
 - **轻量低占用**：目标尽量支持 Android 7（API 24），重点照顾 4GB 内存以下设备。
@@ -37,8 +37,8 @@ JM-Aura 的双模式跨平台客户端：既能连接固定的官方 **JM-Aura �
 
 - `app/`：Android Compose 空壳，包含 18+ 确认、Aura/本地模式选择和能力边界展示；
 - `core/domain/`：统一实体、Provider 接口和能力模型；
-- `core/provider-aura/`：官方 Aura 服务端 Provider 占位实现；
-- `core/provider-local/`：本地直连 Provider 占位实现；
+- `core/provider-aura/`：官方 Aura 服务端控制面 Provider 占位实现；
+- `core/provider-local/`：本地直连上游数据面 Provider 占位实现（Aura/本地两种模式共用）；
 - `core/plugin-api/`：插件 manifest、权限、贡献点和宿主生命周期接口；
 - `rust/aura-core/`：Rust 高性能核心起点，目前实现并测试 JM 图片分块数算法；
 - `.github/workflows/ci.yml`：Android Debug 构建与 Rust 测试 CI。
