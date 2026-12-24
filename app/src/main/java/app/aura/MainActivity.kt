@@ -771,6 +771,10 @@ private fun HomeScreen(
                         catalogOpenRequest = CatalogOpenRequest.Resume(comic, chapter, pageIndex)
                         selectedTab = HomeTab.Browse
                     },
+                    onOpenComic = { comic ->
+                        catalogOpenRequest = CatalogOpenRequest.Detail(comic)
+                        selectedTab = HomeTab.Browse
+                    },
                 )
                 HomeTab.Downloads -> FeaturePlaceholderScreen(
                     iconRes = HomeTab.Downloads.iconRes,

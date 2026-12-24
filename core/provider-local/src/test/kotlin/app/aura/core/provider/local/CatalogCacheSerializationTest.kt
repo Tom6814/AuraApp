@@ -3,6 +3,7 @@ package app.aura.core.provider.local
 import app.aura.core.domain.ChapterDetail
 import app.aura.core.domain.ChapterPage
 import app.aura.core.domain.ChapterSummary
+import app.aura.core.domain.ComicComment
 import app.aura.core.domain.ComicDetail
 import app.aura.core.domain.ComicSummary
 import app.aura.core.domain.ContentSource
@@ -63,6 +64,39 @@ class CatalogCacheSerializationTest {
         )
 
         assertEquals(sections, decodeHomeSections(encodeHomeSections(sections)))
+    }
+
+
+    @Test
+    fun commentPageRoundTrip() {
+        val page = PagedResult(
+            items = listOf(
+                ComicComment(
+                    id = "comment-1",
+                    author = "读者",
+                    content = "评论内容",
+                    createdAt = "2026-01-01",
+                    likes = 3,
+                    replyCount = 2,
+                ),
+            ),
+            page = 1,
+            hasMore = false,
+        )
+
+        assertEquals(page, decodeCommentPage(encodeCommentPage(page)))
+    }
+
+    @Test
+    fun memoryCacheInvalidatesPrefix() = runBlocking {
+        val cache = InMemoryCatalogCacheStore()
+        cache.put("comments:Jm:1:1", "old", 1_000L)
+        cache.put("comments:Jm:2:1", "keep", 1_000L)
+
+        cache.invalidatePrefix("comments:Jm:1:")
+
+        assertNull(cache.get("comments:Jm:1:1", 10_000L, 1_100L))
+        assertEquals("keep", cache.get("comments:Jm:2:1", 10_000L, 1_100L))
     }
 
     @Test

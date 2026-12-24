@@ -18,6 +18,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -44,11 +45,16 @@ fun LibraryScreen(
     providers: ClientProviderBundle,
     modifier: Modifier = Modifier,
     onResume: (ComicSummary, ChapterSummary, Int) -> Unit,
+    onOpenComic: (ComicSummary) -> Unit,
 ) {
     val context = LocalContext.current
     val imageLoader = remember { auraImageLoader(context) }
     var history by remember { mutableStateOf<List<ReadingHistory>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
+    var showFavorites by remember { mutableStateOf(false) }
+    var favoriteSource by remember { mutableStateOf(app.aura.core.domain.ContentSource.Jm) }
+    var favorites by remember { mutableStateOf<List<ComicSummary>?>(null) }
+    var favoritesError by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(providers) {
         error = null
@@ -60,6 +66,20 @@ fun LibraryScreen(
         }
     }
 
+    LaunchedEffect(providers, showFavorites, favoriteSource) {
+        if (!showFavorites) {
+            return@LaunchedEffect
+        }
+        favorites = null
+        favoritesError = null
+        try {
+            favorites = providers.account.favorites(favoriteSource, 1).items
+        } catch (exception: Exception) {
+            favorites = emptyList()
+            favoritesError = exception.message ?: "收藏暂时读取失败"
+        }
+    }
+
     Column(modifier = modifier.fillMaxSize()) {
         Text(
             text = "书架",
@@ -67,46 +87,90 @@ fun LibraryScreen(
             fontWeight = FontWeight.Bold,
         )
         Text(
-            text = "最近阅读会保存在这里，点一下继续看。",
+            text = if (showFavorites) "登录上游账号后，可以把云收藏同步到这里。" else "最近阅读会保存在这里，点一下继续看。",
             modifier = Modifier.padding(top = 5.dp, bottom = 14.dp),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        when {
-            history == null -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
-            }
-            error != null -> EmptyLibraryMessage("书架暂时读取失败", error.orEmpty())
-            history.orEmpty().isEmpty() -> EmptyLibraryMessage(
-                "还没有阅读记录",
-                "先去浏览页看一章漫画；读完会自动出现在这里。",
-            )
-            else -> LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            LibraryModePill("最近阅读", !showFavorites) { showFavorites = false }
+            LibraryModePill("上游收藏", showFavorites) { showFavorites = true }
+        }
+        if (showFavorites) {
+            Row(
+                modifier = Modifier.padding(top = 12.dp, bottom = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(history.orEmpty(), key = { "${it.source}:${it.comicId}" }) { item ->
-                    LibraryHistoryCard(
-                        item = item,
-                        imageLoader = imageLoader,
-                        onClick = {
-                            val chapterId = item.chapterId ?: return@LibraryHistoryCard
-                            onResume(
-                                ComicSummary(
-                                    id = item.comicId,
-                                    source = item.source,
-                                    title = item.comicTitle ?: item.comicId,
-                                    coverUrl = item.coverUrl,
-                                ),
-                                ChapterSummary(
-                                    id = chapterId,
-                                    title = item.chapterTitle ?: "继续阅读",
-                                    index = item.chapterIndex,
-                                ),
-                                item.pageIndex,
-                            )
+                app.aura.core.domain.ContentSource.entries.forEach { source ->
+                    LibraryModePill(
+                        text = when (source) {
+                            app.aura.core.domain.ContentSource.Jm -> "JM"
+                            app.aura.core.domain.ContentSource.Bika -> "哔咔"
+                            app.aura.core.domain.ContentSource.Copy -> "拷贝"
                         },
-                    )
+                        selected = favoriteSource == source,
+                    ) { favoriteSource = source }
+                }
+            }
+            when {
+                favorites == null -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
+                }
+                favoritesError != null -> EmptyLibraryMessage("收藏暂时读取失败", favoritesError.orEmpty())
+                favorites.orEmpty().isEmpty() -> EmptyLibraryMessage(
+                    "这个源还没有收藏",
+                    "先在详情页收藏漫画；如果尚未登录上游账号，请到设置里登录。",
+                )
+                else -> LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    items(favorites.orEmpty(), key = { "${it.source}:${it.id}" }) { comic ->
+                        FavoriteComicCard(
+                            comic = comic,
+                            imageLoader = imageLoader,
+                            onClick = { onOpenComic(comic) },
+                        )
+                    }
+                }
+            }
+        } else {
+            when {
+                history == null -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
+                }
+                error != null -> EmptyLibraryMessage("书架暂时读取失败", error.orEmpty())
+                history.orEmpty().isEmpty() -> EmptyLibraryMessage(
+                    "还没有阅读记录",
+                    "先去浏览页看一章漫画；读完会自动出现在这里。",
+                )
+                else -> LazyColumn(
+                    modifier = Modifier.fillMaxSize().padding(top = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    items(history.orEmpty(), key = { "${it.source}:${it.comicId}" }) { item ->
+                        LibraryHistoryCard(
+                            item = item,
+                            imageLoader = imageLoader,
+                            onClick = {
+                                val chapterId = item.chapterId ?: return@LibraryHistoryCard
+                                onResume(
+                                    ComicSummary(
+                                        id = item.comicId,
+                                        source = item.source,
+                                        title = item.comicTitle ?: item.comicId,
+                                        coverUrl = item.coverUrl,
+                                    ),
+                                    ChapterSummary(
+                                        id = chapterId,
+                                        title = item.chapterTitle ?: "继续阅读",
+                                        index = item.chapterIndex,
+                                    ),
+                                    item.pageIndex,
+                                )
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -169,6 +233,73 @@ private fun LibraryHistoryCard(
                     modifier = Modifier.padding(top = 6.dp),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LibraryModePill(text: String, selected: Boolean, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(50),
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+    ) {
+        Text(
+            text = text,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            style = MaterialTheme.typography.labelLarge,
+            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+        )
+    }
+}
+
+@Composable
+private fun FavoriteComicCard(
+    comic: ComicSummary,
+    imageLoader: coil.ImageLoader,
+    onClick: () -> Unit,
+) {
+    Card(
+        onClick = onClick,
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    ) {
+        Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .width(72.dp)
+                    .aspectRatio(0.72f)
+                    .clip(RoundedCornerShape(15.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+            ) {
+                if (!comic.coverUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = comic.coverUrl,
+                        imageLoader = imageLoader,
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop,
+                    )
+                }
+            }
+            Column(modifier = Modifier.padding(start = 13.dp).weight(1f)) {
+                Text(
+                    text = comic.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = comic.author ?: comic.tags.take(2).joinToString(" · ").ifBlank { "上游收藏" },
+                    modifier = Modifier.padding(top = 6.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }

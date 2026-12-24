@@ -521,7 +521,10 @@ private fun ComicDetailScreen(
     var commentsLoading by remember(comic.source, comic.id) { mutableStateOf(true) }
     var commentDraft by remember(comic.source, comic.id) { mutableStateOf("") }
     var commentBusy by remember(comic.source, comic.id) { mutableStateOf(false) }
+    var accountCanFavorite by remember(comic.source, comic.id) { mutableStateOf(false) }
+    var accountCanComment by remember(comic.source, comic.id) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val detailScrollState = rememberScrollState()
 
     LaunchedEffect(comic.source, comic.id) {
         loading = true
@@ -536,6 +539,12 @@ private fun ComicDetailScreen(
         } finally {
             loading = false
         }
+    }
+
+    LaunchedEffect(providers, comic.source) {
+        val accountState = runCatching { providers.account.state(comic.source) }.getOrNull()
+        accountCanFavorite = accountState?.canFavorite == true
+        accountCanComment = accountState?.canComment == true
     }
 
     LaunchedEffect(comic.source, comic.id) {
@@ -560,7 +569,7 @@ private fun ComicDetailScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .verticalScroll(rememberScrollState()),
+                        .verticalScroll(detailScrollState),
                 ) {
                     Row(modifier = Modifier.padding(top = 8.dp)) {
                         Card(
@@ -624,6 +633,9 @@ private fun ComicDetailScreen(
                                         favoriteBusy = true
                                         interactionError = null
                                         try {
+                                            if (!accountCanFavorite) {
+                                                throw IllegalStateException("请先在设置里登录这个上游账号")
+                                            }
                                             providers.account.setFavorite(comic.source, comic.id, !favorite)
                                             favorite = !favorite
                                             favoriteReady = true
@@ -648,6 +660,9 @@ private fun ComicDetailScreen(
                             )
                         }
                         Surface(
+                            onClick = {
+                                scope.launch { detailScrollState.animateScrollTo(detailScrollState.maxValue) }
+                            },
                             shape = RoundedCornerShape(16.dp),
                             color = MaterialTheme.colorScheme.surfaceVariant,
                         ) {
@@ -705,41 +720,53 @@ private fun ComicDetailScreen(
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                     )
-                    OutlinedTextField(
-                        value = commentDraft,
-                        onValueChange = { commentDraft = it },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 10.dp),
-                        placeholder = { Text("写下你的想法") },
-                        minLines = 2,
-                        maxLines = 4,
-                        shape = RoundedCornerShape(18.dp),
-                    )
-                    Button(
-                        onClick = {
-                            if (!commentBusy && commentDraft.isNotBlank()) {
-                                scope.launch {
-                                    commentBusy = true
-                                    interactionError = null
-                                    try {
-                                        providers.account.postComment(comic.source, comic.id, commentDraft)
-                                        commentDraft = ""
-                                        comments = providers.catalog.comments(comic.source, comic.id, 1).items
-                                    } catch (exception: Exception) {
-                                        interactionError = exception.message ?: "评论发送失败"
-                                    } finally {
-                                        commentBusy = false
+                    if (accountCanComment) {
+                        OutlinedTextField(
+                            value = commentDraft,
+                            onValueChange = { commentDraft = it },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 10.dp),
+                            placeholder = { Text("写下你的想法") },
+                            minLines = 2,
+                            maxLines = 4,
+                            shape = RoundedCornerShape(18.dp),
+                        )
+                        Button(
+                            onClick = {
+                                if (!commentBusy && commentDraft.isNotBlank()) {
+                                    scope.launch {
+                                        commentBusy = true
+                                        interactionError = null
+                                        try {
+                                            providers.account.postComment(comic.source, comic.id, commentDraft)
+                                            commentDraft = ""
+                                            comments = providers.catalog.comments(comic.source, comic.id, 1).items
+                                        } catch (exception: Exception) {
+                                            interactionError = exception.message ?: "评论发送失败"
+                                        } finally {
+                                            commentBusy = false
+                                        }
                                     }
                                 }
-                            }
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 10.dp),
-                        shape = RoundedCornerShape(16.dp),
-                    ) {
-                        Text(if (commentBusy) "发送中…" else "发送评论")
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 10.dp),
+                            shape = RoundedCornerShape(16.dp),
+                        ) {
+                            Text(if (commentBusy) "发送中…" else "发送评论")
+                        }                    } else {
+                        Text(
+                            text = if (comic.source == ContentSource.Copy) {
+                                "拷贝漫画评论暂时只支持阅读；写评论接口还在确认。"
+                            } else {
+                                "登录上游账号后可以在这里发送评论。"
+                            },
+                            modifier = Modifier.padding(top = 12.dp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
                     }
                     when {
                         commentsLoading -> Text(
