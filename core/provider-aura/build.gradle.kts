@@ -15,6 +15,7 @@ kotlin {
 
 dependencies {
     implementation(project(":core:domain"))
+    implementation(project(":core:provider-local"))
     implementation(libs.kotlinx.coroutines.core)
     testImplementation(libs.junit)
 }

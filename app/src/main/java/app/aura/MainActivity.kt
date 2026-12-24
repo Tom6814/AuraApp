@@ -146,7 +146,7 @@ private fun ModeSelectionScreen(onModeSelected: (ClientMode) -> Unit) {
         )
         ModeCard(
             title = "Aura 模式",
-            description = "连接固定官方 JM-Aura 服务端，同步账号、历史、阅读设置，并使用社区、投票和服务器下载能力。",
+            description = "登录固定官方 Aura 账号，同步历史、阅读设置并使用社区/投票；首页、阅读和本地下载默认由本地直连核心处理。",
             action = "使用 Aura 模式",
             onClick = { onModeSelected(ClientMode.Aura) },
         )
@@ -212,7 +212,7 @@ private fun HomeScreen(
             fontWeight = FontWeight.Bold,
         )
         Text(
-            text = "项目骨架已建立。网络协议、数据库、下载流水线和 Rust 核心尚未接入。",
+            text = "项目骨架已建立。混合 Provider 架构与 Rust 反置乱核心已落地；网络协议、数据库和下载流水线尚未接入。",
             modifier = Modifier.padding(top = 8.dp),
             style = MaterialTheme.typography.bodyMedium,
         )

@@ -12,6 +12,7 @@ app/debug/
 app/release/
 
 # Kotlin/Java
+.kotlin/
 *.class
 *.jar
 !gradle/wrapper/gradle-wrapper.jar

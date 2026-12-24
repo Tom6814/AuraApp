@@ -2,16 +2,26 @@ package app.aura.core.domain
 
 interface CatalogProvider {
     suspend fun capabilities(): ProviderCapabilities
-    suspend fun search(query: String, page: Int): PagedResult<ComicSummary>
-    suspend fun comic(id: String): ComicDetail
-    suspend fun chapter(id: String): ChapterDetail
+    suspend fun search(source: ContentSource, query: String, page: Int): PagedResult<ComicSummary>
+    suspend fun comic(source: ContentSource, id: String): ComicDetail
+    suspend fun chapter(source: ContentSource, id: String): ChapterDetail
 }
 
+/**
+ * Personalized upstream operations such as favorites, comments and check-in.
+ *
+ * In local mode [bind] means direct JM/Bika login with credentials stored only
+ * on the device. In Aura mode the first implementation is expected to use the
+ * server's aggregated identity model: JM is linked through the Aura login,
+ * while Bika uses the existing server-side binding and only needs explicit
+ * repair when unlinked or expired.
+ */
 interface AccountProvider {
-    suspend fun login(credentials: Credentials): AccountSession
-    suspend fun favorites(page: Int): PagedResult<ComicSummary>
-    suspend fun setFavorite(id: String, favorite: Boolean)
-    suspend fun checkin(): CheckinResult
+    suspend fun state(source: ContentSource): UpstreamAccountState
+    suspend fun bind(source: ContentSource, credentials: Credentials): UpstreamAccountState
+    suspend fun favorites(source: ContentSource, page: Int): PagedResult<ComicSummary>
+    suspend fun setFavorite(source: ContentSource, id: String, favorite: Boolean)
+    suspend fun checkin(source: ContentSource): CheckinResult
 }
 
 interface LibraryProvider {
@@ -23,7 +33,16 @@ interface LibraryProvider {
 
 interface ClientProviderBundle {
     val mode: ClientMode
+
+    /** Shared direct-upstream data plane: catalog, details, chapters and images. */
     val catalog: CatalogProvider
+
+    /** Personalized upstream operations; implementation depends on mode. */
     val account: AccountProvider
+
+    /** Local library facade; Aura implementations may synchronize it to the server. */
     val library: LibraryProvider
+
+    /** Official Aura control plane. Null in local mode. */
+    val aura: AuraControlPlane?
 }

@@ -71,17 +71,18 @@ UI 和功能层不直接关心当前是 Aura 模式还是本地模式，只依�
 
 ```kotlin
 interface CatalogProvider {
-    suspend fun capabilities(): SourceCapabilities
-    suspend fun search(query: String, page: Int): PagedResult<ComicSummary>
-    suspend fun comic(id: String): ComicDetail
-    suspend fun chapter(id: String): ChapterDetail
+    suspend fun capabilities(): ProviderCapabilities
+    suspend fun search(source: ContentSource, query: String, page: Int): PagedResult<ComicSummary>
+    suspend fun comic(source: ContentSource, id: String): ComicDetail
+    suspend fun chapter(source: ContentSource, id: String): ChapterDetail
 }
 
 interface AccountProvider {
-    suspend fun login(credentials: Credentials): AccountSession
-    suspend fun favorites(page: Int): PagedResult<ComicSummary>
-    suspend fun setFavorite(id: String, favorite: Boolean)
-    suspend fun checkin(): CheckinResult
+    suspend fun state(source: ContentSource): UpstreamAccountState
+    suspend fun bind(source: ContentSource, credentials: Credentials): UpstreamAccountState
+    suspend fun favorites(source: ContentSource, page: Int): PagedResult<ComicSummary>
+    suspend fun setFavorite(source: ContentSource, id: String, favorite: Boolean)
+    suspend fun checkin(source: ContentSource): CheckinResult
 }
 
 interface LibraryProvider {
@@ -89,6 +90,14 @@ interface LibraryProvider {
     suspend fun saveHistory(entry: ReadingHistory)
     suspend fun readerSettings(): ReaderSettings
     suspend fun saveReaderSettings(settings: ReaderSettings)
+}
+
+interface ClientProviderBundle {
+    val mode: ClientMode
+    val catalog: CatalogProvider
+    val account: AccountProvider
+    val library: LibraryProvider
+    val aura: AuraControlPlane? // 本地模式为 null
 }
 ```
 

@@ -40,7 +40,7 @@ JM-Aura 的双模式跨平台客户端：两种模式共享本地直连 JM/Bika 
 - `core/provider-aura/`：官方 Aura 服务端控制面 Provider 占位实现；
 - `core/provider-local/`：本地直连上游数据面 Provider 占位实现（Aura/本地两种模式共用）；
 - `core/plugin-api/`：插件 manifest、权限、贡献点和宿主生命周期接口；
-- `rust/aura-core/`：Rust 高性能核心起点，目前实现并测试 JM 图片分块数算法；
+- `rust/aura-core/`：Rust 高性能核心起点，目前实现并测试 JM 图片分块数与像素行反置乱算法；
 - `.github/workflows/ci.yml`：Android Debug 构建与 Rust 测试 CI。
 
 本地构建：

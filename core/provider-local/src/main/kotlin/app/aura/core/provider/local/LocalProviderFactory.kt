@@ -1,7 +1,6 @@
 package app.aura.core.provider.local
 
 import app.aura.core.domain.AccountProvider
-import app.aura.core.domain.AccountSession
 import app.aura.core.domain.CatalogProvider
 import app.aura.core.domain.ChapterDetail
 import app.aura.core.domain.CheckinResult
@@ -9,12 +8,14 @@ import app.aura.core.domain.ClientMode
 import app.aura.core.domain.ClientProviderBundle
 import app.aura.core.domain.ComicDetail
 import app.aura.core.domain.ComicSummary
+import app.aura.core.domain.ContentSource
 import app.aura.core.domain.Credentials
 import app.aura.core.domain.LibraryProvider
 import app.aura.core.domain.PagedResult
 import app.aura.core.domain.ProviderCapabilities
 import app.aura.core.domain.ReaderSettings
 import app.aura.core.domain.ReadingHistory
+import app.aura.core.domain.UpstreamAccountState
 
 class LocalProviderFactory {
     fun create(): ClientProviderBundle {
@@ -23,39 +24,44 @@ class LocalProviderFactory {
             override val catalog: CatalogProvider = LocalCatalogProvider()
             override val account: AccountProvider = LocalAccountProvider()
             override val library: LibraryProvider = LocalLibraryProvider()
+            override val aura: app.aura.core.domain.AuraControlPlane? = null
         }
     }
 
     private inner class LocalCatalogProvider : CatalogProvider {
         override suspend fun capabilities(): ProviderCapabilities = ProviderCapabilities.Local
 
-        override suspend fun search(query: String, page: Int): PagedResult<ComicSummary> {
+        override suspend fun search(source: ContentSource, query: String, page: Int): PagedResult<ComicSummary> {
             notImplemented("local JM/Bika search")
         }
 
-        override suspend fun comic(id: String): ComicDetail {
+        override suspend fun comic(source: ContentSource, id: String): ComicDetail {
             notImplemented("local comic detail")
         }
 
-        override suspend fun chapter(id: String): ChapterDetail {
+        override suspend fun chapter(source: ContentSource, id: String): ChapterDetail {
             notImplemented("local chapter")
         }
     }
 
     private inner class LocalAccountProvider : AccountProvider {
-        override suspend fun login(credentials: Credentials): AccountSession {
-            notImplemented("local direct login")
+        override suspend fun state(source: ContentSource): UpstreamAccountState {
+            notImplemented("local upstream account state")
         }
 
-        override suspend fun favorites(page: Int): PagedResult<ComicSummary> {
+        override suspend fun bind(source: ContentSource, credentials: Credentials): UpstreamAccountState {
+            notImplemented("local direct upstream bind")
+        }
+
+        override suspend fun favorites(source: ContentSource, page: Int): PagedResult<ComicSummary> {
             notImplemented("local favorites")
         }
 
-        override suspend fun setFavorite(id: String, favorite: Boolean) {
+        override suspend fun setFavorite(source: ContentSource, id: String, favorite: Boolean) {
             notImplemented("local favorite write")
         }
 
-        override suspend fun checkin(): CheckinResult {
+        override suspend fun checkin(source: ContentSource): CheckinResult {
             notImplemented("local check-in")
         }
     }

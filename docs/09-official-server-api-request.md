@@ -167,21 +167,17 @@ GET /api/client/downloads/tasks/{taskId}/file
 - 文件内容稳定时提供 `ETag` 或 `Last-Modified`；
 - 错误时不要把 HTML/JSON 错误混进文件流。
 
-### 3.5 上游账号绑定与身份模型（需讨论）
+### 3.5 上游账号绑定与身份模型
 
-Aura 模式默认只登录 Aura 账号，但上游收藏、评论、签到、点赞等能力依赖 JM/哔咔账号体系。客户端需要服务端明确三种身份的边界：
+服务端已确认第一版采用“读操作直连、上游写操作默认由服务端代理”的混合方案，并利用现有事实模型简化 JM 层：
 
-1. **Aura 账号**：同步、社区、投票、爱发电、服务器代下载、MCP 权限；
-2. **JM 上游账号**：JM 收藏、评论、签到、收藏分组等；
-3. **哔咔上游账号**：哔咔收藏、评论、签到等，登录/token 模型与 JM 不同。
+1. **Aura 是聚合身份**：负责同步、社区、投票、爱发电、服务器代下载和 MCP 权限；
+2. **JM 上游身份随 Aura 登录自动可用**：第一版 `Aura 账号 = JM 上游身份`，不再虚构独立 JM 绑定流程；
+3. **哔咔是独立上游账号体系**：读取 Aura 用户已经保存的绑定；网页端已绑定时，App 不得要求重复绑定；
+4. **只有从未绑定或凭据失效时才出现绑定/修复流程**；已绑定用户的收藏、评论、签到等写操作由服务端代理，用户无感知；
+5. **高级用户完全本地直连上游**属于可选增强，不属于第一版必要流程。
 
-待讨论方案：
-
-- 方案 A：用户只登录 Aura 账号，服务端继续使用已保存的上游凭据代理上游写操作；体验最好，但服务端继续承担凭据安全和行为审计责任；
-- 方案 B：Aura 模式也要求用户分别绑定/登录 JM 与哔咔上游账号，客户端本地直连上游执行写操作；凭据分散但用户流程更复杂；
-- 方案 C：读操作直连，上游写操作默认由服务端代理；高级用户可选择本地直连上游账号。
-
-如果采用绑定模型，建议提供：
+接口建议：
 
 ```http
 GET /api/client/upstream-accounts
@@ -189,7 +185,14 @@ POST /api/client/upstream-accounts/{source}/bind
 DELETE /api/client/upstream-accounts/{source}
 ```
 
-状态至少包含 `linked/unlinked/expired/sourceUsername masked`，不要向客户端泄露服务端保存的原始密码、Cookie 或 refresh token。若必须下发上游 token 以实现直连，需要单独安全评估，不能默认开放。
+第一版语义：
+
+- `GET` 返回 `jm` 与 `bika` 两项，含 `linked/unlinked/expired`、脱敏用户名、能力范围和过期原因；
+- `jm` 通常随 Aura 登录自动 linked，不需要单独 bind；
+- `bika` 支持 bind/delete，但只用于“从未绑定”或“绑定过期需要更新”；
+- `copy` 第一版不返回或返回 `accountRequired:false`；
+- 永不返回密码、Cookie、上游 token 或 refresh token；
+- MCP/AI 写工具必须使用 Aura 登录用户对应的服务端身份执行，不得 fallback 到公共账号以用户名义写操作。
 
 ## 4. P1：同步接口
 
