@@ -8,7 +8,7 @@ AuraApp 的架构必须同时满足六个约束：
 2. 本地模式能直连 JM/Bika，而不依赖 JM-Aura 服务端。
 3. Android 优先，但核心边界能迁移到 Compose Multiplatform。
 4. 低端设备低内存、低电量、低启动成本。
-5. 插件系统未来能影响数据源、布局和功能，而不是事后硬改。
+5. 插件系统未来能影响数据源、脚本逻辑、布局和功能，而不是事后硬改。
 6. AI 看板娘能通过统一工具层调用能力，而不是直接散落调用 UI 或网络代码。
 
 ## 2. 推荐技术栈
@@ -107,11 +107,11 @@ data class ProviderCapabilities(
 
 ### Aura Provider
 
-- 通过 JM-Aura REST API 实现大部分功能。
-- AI 工具层可优先调用服务端 MCP 能力。
+- 通过固定官方 JM-Aura 服务端 REST/MCP/专用客户端 API 实现大部分功能，不提供任意自建服务器切换。
+- AI 工具层可优先调用服务端 MCP/专用工具 API，目标覆盖网页版已有能力。
 - 阅读历史、阅读器设置和社区/投票依赖服务端。
 - 服务器 ZIP 下载任务仅在此模式存在。
-- 需要补移动端 token、manifest、任务列表、批量同步等 API，详见 [06-backend-api-needs](06-backend-api-needs.md)。
+- 需要补移动端 token、manifest、任务列表、批量同步等 API，详见 [06-backend-api-needs](06-backend-api-needs.md) 与 [09-official-server-api-request](09-official-server-api-request.md)。
 
 ### Local Provider
 

@@ -1,0 +1,75 @@
+package app.aura.core.domain
+
+enum class ContentSource {
+    Jm,
+    Bika
+}
+
+data class ComicSummary(
+    val id: String,
+    val source: ContentSource,
+    val title: String,
+    val coverUrl: String? = null,
+    val author: String? = null,
+    val tags: List<String> = emptyList(),
+)
+
+data class ComicDetail(
+    val summary: ComicSummary,
+    val description: String? = null,
+    val chapters: List<ChapterSummary> = emptyList(),
+)
+
+data class ChapterSummary(
+    val id: String,
+    val title: String,
+    val index: Int,
+)
+
+data class ChapterDetail(
+    val id: String,
+    val comicId: String,
+    val title: String,
+    val pages: List<ChapterPage>,
+)
+
+data class ChapterPage(
+    val index: Int,
+    val imageUrl: String,
+    val scrambleId: Long? = null,
+)
+
+data class PagedResult<T>(
+    val items: List<T>,
+    val page: Int,
+    val hasMore: Boolean,
+)
+
+data class Credentials(
+    val username: String,
+    val password: String,
+)
+
+data class AccountSession(
+    val username: String,
+    val source: ContentSource,
+)
+
+data class ReadingHistory(
+    val comicId: String,
+    val source: ContentSource,
+    val chapterId: String? = null,
+    val pageIndex: Int = 0,
+    val updatedAtEpochMillis: Long,
+)
+
+data class ReaderSettings(
+    val brightness: Float? = null,
+    val volumeKeysEnabled: Boolean = false,
+    val preloadPages: Int = 3,
+)
+
+data class CheckinResult(
+    val checkedIn: Boolean,
+    val message: String? = null,
+)

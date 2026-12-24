@@ -1,223 +1,421 @@
 # 03. 插件系统草案
 
-## 1. 设计原则
+## 1. 设计目标
 
-用户已经明确：插件未来可能影响数据源、界面布局、功能扩展，甚至影响整个软件。因此插件系统不能事后补丁式添加，必须从第一版架构就预留。
+用户已明确新的插件目标：
 
-但同时，Android 官方和移动安全实践都不鼓励应用运行时加载不可信远程代码。任意代码插件可以获得宿主 App 的账号、Cookie、API Key、下载内容和文件访问能力，风险极高。因此推荐路线是：
+> 插件能力尽量最大、最自由，达到用户可以自己写脚本的程度。
 
-> **声明式优先，内建插件化先行，受信代码插件后置。**
+因此 AuraApp 的插件系统不能只是主题包或 JSON 数据源，而应该把**脚本插件**作为一等能力来设计。
 
-## 2. 插件能力分层
+目标能力：
 
-| 层级 | 类型 | 推荐形态 | 影响范围 | 安全等级 |
-|---|---|---|---|---|
-| L0 | 内建功能模块 | 编译进 App，但走插件 API | 小说、社区、投票、AI、下载、设置 | 最高 |
-| L1 | 主题/皮肤包 | JSON/ZIP 声明式资源 | 颜色、字体、形状、背景、模糊、图标 | 高 |
-| L2 | 布局插件 | 声明式插槽/配置 | 首页区块、详情页区块、阅读器工具条 | 较高 |
-| L3 | 数据源插件 | 声明式 HTTP/解析规则 | 搜索、列表、详情、章节、图片 | 中等 |
-| L4 | 脚本插件 | 沙箱脚本（如 Lua/JS，需谨慎评估） | 复杂数据源、转换逻辑、简单自动化 | 中低 |
-| L5 | 代码插件 | 签名 Kotlin/Android 插件 | 新页面、新下载器、深度功能 | 低，必须受信 |
-| L6 | AI 工具插件 | 工具 schema + 权限模型 | AI 可调用的新工具 | 取决于权限 |
+- 自定义数据源；
+- 自定义搜索/详情/章节解析；
+- 自定义页面区块和布局；
+- 自定义阅读器动作；
+- 自定义下载处理器；
+- 自定义 AI 工具；
+- 自定义自动化脚本；
+- 自定义主题资源；
+- 未来可扩展整个软件的功能边界。
 
-## 3. 推荐落地节奏
+与此同时，安全不能靠“相信插件作者”，而要靠宿主架构保证：**自由能力 + 明确授权 + 隔离执行 + 可审计 + 可回滚**。
 
-### 第一阶段：内建插件化
+## 2. 总体原则
 
-第一版不急于开放第三方插件，而是先把 App 自己的功能写成“插件”：
+> 默认自由，敏感显式授权；不是一刀切禁止高风险能力，而是让高风险能力可见、可控、可撤销。
 
-- `feature-community`
-- `feature-novel`
-- `feature-downloads`
-- `feature-ai`
-- `feature-mascot`
-- `feature-votes`
-- `theme-default`
-- `theme-glass`
+核心原则：
 
-目的不是形式主义，而是验证：
+1. 插件脚本是正式产品能力，不是事后外挂；
+2. 宿主所有暴露能力都通过稳定 Plugin API，而不是暴露内部实现；
+3. 脚本不能直接碰宿主内存、账号密码、Cookie、AI API Key；
+4. 网络、存储、账号、下载、AI、UI 等能力由宿主桥接并检查权限；
+5. 插件崩溃、死循环、网络失败不能拖垮主 App；
+6. 用户能查看插件权限、行为日志、网络域名和文件访问；
+7. 插件可禁用、回滚、卸载并清理数据。
 
-- 插件注册机制；
-- 能力声明；
-- 启停生命周期；
-- 设置贡献点；
-- 导航贡献点；
-- 数据源贡献点；
-- AI 工具贡献点；
-- 权限模型。
+## 3. 插件形态
 
-### 第二阶段：主题包和用户自定义
-
-优先开放安全收益最高的插件类型：
-
-- 主题色；
-- 深色/浅色/AMOLED；
-- 字体；
-- 圆角和形状；
-- 背景图片；
-- 背景模糊、透明度、遮罩；
-- 液态玻璃强度；
-- 图标包；
-- 阅读器配色和间距。
-
-主题包建议使用 ZIP：
+统一使用插件包：
 
 ```text
-theme.zip
-├── theme.json
-├── cover.png
-├── background.jpg
-├── fonts/
-└── icons/
+plugin.zip
+├── manifest.json
+├── main.js
+├── README.md
+├── assets/
+├── themes/
+└── migrations/
 ```
 
-`theme.json` 示例：
+第一版建议脚本语言选择 **JavaScript**，理由：
 
-```json
-{
-  "id": "aura.warm-paper",
-  "name": "Aura 暖纸",
-  "version": "1.0.0",
-  "hostApi": ">=1.0 <2.0",
-  "colors": {
-    "primary": "#825500",
-    "surface": "#F7EEDD"
-  },
-  "background": {
-    "image": "background.jpg",
-    "blur": 16,
-    "scrim": 0.35
-  },
-  "glass": {
-    "enabled": true,
-    "quality": "auto"
-  }
-}
-```
+- 用户熟悉度高；
+- JSON/HTTP 数据处理自然；
+- 适合漫画站 API 和 HTML 解析；
+- 可通过 QuickJS 一类小型引擎嵌入，比内嵌 Python 更轻；
+- 易做 host bridge 和权限控制。
 
-### 第三阶段：布局贡献点
+后续可评估 Lua，但不建议第一版同时维护多个脚本 runtime。
 
-不是所有布局都适合开放。推荐先定义固定插槽：
-
-- 首页 sections；
-- 详情页 actions；
-- 阅读器 toolbar actions；
-- 设置页 sections；
-- 下载页 actions；
-- AI 工具列表；
-- 看板娘快捷动作。
-
-布局插件第一版只允许声明“在哪个插槽显示什么”，不允许任意执行代码。
-
-### 第四阶段：数据源插件
-
-数据源插件是用户最期待但风险也最高的部分。推荐先做声明式规则：
-
-```json
-{
-  "id": "example.source",
-  "name": "示例源",
-  "version": "0.1.0",
-  "hostApi": ">=1.0 <2.0",
-  "baseUrl": "https://example.com",
-  "search": {
-    "method": "GET",
-    "path": "/search?q={query}&page={page}",
-    "list": "$.items",
-    "id": "id",
-    "title": "title",
-    "cover": "cover"
-  }
-}
-```
-
-适合 JSON API 或结构简单站点。复杂站点可能需要脚本，但脚本插件必须另做威胁模型和沙箱。
-
-### 第五阶段：受信代码插件
-
-只有当声明式系统确实不够用时，再考虑：
-
-- 只安装签名插件；
-- 插件签名与发布者白名单；
-- 安装前展示权限；
-- 不允许远程静默更新代码；
-- 高权限插件需要用户显式确认；
-- 失败可回滚；
-- 插件崩溃不能拖垮主 App。
-
-## 4. 插件 Manifest
-
-所有插件统一使用 manifest：
+## 4. Manifest 设计
 
 ```json
 {
   "id": "dev.example.plugin",
-  "name": "示例插件",
+  "name": "示例脚本插件",
   "version": "1.0.0",
-  "type": "theme|layout|source|feature|ai-tool",
+  "type": "script",
   "hostApi": ">=1.0 <2.0",
   "minAppVersion": "0.1.0",
   "publisher": "example",
   "homepage": "https://example.com",
+  "entry": "main.js",
   "permissions": [
     "network",
-    "storage.read",
+    "network.any_host",
+    "source.register",
     "ui.contribute",
+    "reader.actions",
+    "download.control",
     "ai.tools"
   ],
-  "entry": "plugin.json",
-  "signature": "..."
+  "trusted": false,
+  "signature": null
 }
 ```
 
-## 5. 权限模型初稿
+字段要求：
+
+- `hostApi` 用来避免插件和宿主版本不兼容；
+- `permissions` 安装前必须展示；
+- `trusted` 标记用户是否把该插件加入信任列表；
+- `signature` 可先为空，但签名插件/插件仓库是未来方向；
+- 未签名个人脚本也允许安装，但必须显示明显风险提示。
+
+## 5. 权限模型
 
 | 权限 | 说明 | 默认 |
 |---|---|---|
-| `network` | 插件可发起网络请求 | 默认拒绝 |
-| `network.any_host` | 可访问任意域名 | 高风险，单独确认 |
-| `storage.read` | 读取应用允许范围内的文件 | 默认拒绝 |
-| `storage.write` | 写入下载/缓存目录 | 默认拒绝 |
-| `account.read` | 读取登录状态/账号标识 | 高风险 |
-| `account.use` | 使用账号凭据调用接口 | 极高风险，原则上不给第三方 |
-| `reader.hooks` | 阅读器事件/动作 | 可授权 |
-| `ui.contribute` | 注册 UI 插槽 | 可授权 |
-| `download.control` | 创建/控制下载任务 | 需确认 |
-| `ai.tools` | 向 AI 暴露工具 | 需逐项确认 |
-| `ai.write_actions` | AI 可执行写操作 | 必须二次确认 |
+| `network` | 可请求 manifest 声明域名 | 默认拒绝 |
+| `network.any_host` | 可访问任意域名 | 单独高风险确认 |
+| `storage.read` | 读取插件自己的文件/授权目录 | 可授权 |
+| `storage.write` | 写入插件自己的目录/下载目录 | 可授权 |
+| `source.register` | 注册数据源 | 核心能力 |
+| `ui.contribute` | 注册页面/插槽/卡片/菜单 | 核心能力 |
+| `reader.actions` | 注册阅读器动作/事件 | 可授权 |
+| `download.control` | 创建、暂停、取消、处理下载 | 高风险确认 |
+| `library.read` | 读取本地书架/历史摘要 | 高风险确认 |
+| `library.write` | 修改书架/历史 | 高风险确认 |
+| `account.read` | 读取登录状态和非敏感账号标识 | 高风险确认 |
+| `account.use` | 使用登录态调用上游接口 | 极高风险，逐项确认 |
+| `ai.tools` | 向 AI 注册工具 | 高风险确认 |
+| `ai.write_actions` | AI 工具可执行写操作 | 必须二次确认 |
+| `system.notifications` | 发通知 | 可授权 |
 
-## 6. 插件宿主核心接口
+原则：
 
-示意接口：
+- 不允许插件直接读取原始密码、Cookie、Token、AI API Key；
+- `account.use` 只允许通过宿主代理调用，不暴露原始凭据；
+- 网络请求经过宿主 HTTP bridge，便于限流、审计、超时和域名控制；
+- 文件访问优先限制在插件 sandbox 目录。
 
-```kotlin
-interface AuraPlugin {
-    val manifest: PluginManifest
-    fun register(registry: PluginRegistry)
-}
+## 6. 脚本宿主 API 初稿
 
-interface PluginRegistry {
-    fun registerRoute(route: RouteContribution)
-    fun registerSettingsSection(section: SettingsContribution)
-    fun registerReaderAction(action: ReaderActionContribution)
-    fun registerSourceProvider(provider: SourceProviderContribution)
-    fun registerAiTool(tool: AiToolContribution)
-    fun registerTheme(theme: ThemeContribution)
-}
+插件 `main.js` 示例：
+
+```js
+aura.plugin.register({
+  async activate(ctx) {
+    ctx.sources.register({
+      id: 'example',
+      name: '示例源',
+      capabilities: { search: true, chapters: true },
+      async search({ query, page }) {
+        const res = await ctx.http.get(`https://example.com/search?q=${encodeURIComponent(query)}&page=${page}`)
+        return ctx.parsers.json(res.body, {
+          list: '$.items',
+          id: 'id',
+          title: 'title',
+          cover: 'cover'
+        })
+      }
+    })
+
+    ctx.reader.registerAction({
+      id: 'export-current-chapter',
+      title: '导出当前章节',
+      async run({ chapter }) {
+        await ctx.downloads.exportChapter(chapter.id, { format: 'cbz' })
+      }
+    })
+
+    ctx.ai.registerTool({
+      name: 'example_lookup',
+      description: '查询示例源额外信息',
+      kind: 'read',
+      inputSchema: {
+        type: 'object',
+        properties: { id: { type: 'string' } },
+        required: ['id']
+      },
+      async call({ id }) {
+        return { id, source: 'example' }
+      }
+    })
+  },
+
+  async deactivate(ctx) {
+    await ctx.disposeAll()
+  }
+})
 ```
 
-宿主侧必须有：
+## 7. Host Bridge 能力分组
 
-- API 版本检查；
-- 权限检查；
-- 插件启停；
-- 异常隔离；
+### `ctx.http`
+
+- `get/post/put/delete`；
+- headers/cookies 只能使用插件自己保存的数据；
+- 超时、重试、限流、缓存策略由宿主控制；
+- 记录域名、大小、耗时和失败原因；
+- `network.any_host` 未授权时只能访问 manifest 声明域名。
+
+### `ctx.sources`
+
+- 注册搜索源；
+- 注册详情解析；
+- 注册章节/图片解析；
+- 注册分类、排行、筛选；
+- 可声明能力，UI 动态展示。
+
+### `ctx.ui`
+
+- 注册路由页面；
+- 注册首页 section；
+- 注册详情页 action；
+- 注册设置页 section；
+- 注册菜单项；
+- 第一版 UI 使用声明式组件树，不允许脚本直接操作 Compose 内部对象。
+
+### `ctx.reader`
+
+- 注册阅读器动作；
+- 监听章节打开/翻页/进度事件；
+- 提供预加载/书签/导出等操作；
+- 不允许无授权读取整张图片位图。
+
+### `ctx.downloads`
+
+- 创建下载任务；
+- 注册自定义 artifact processor；
+- 导出 CBZ/ZIP/TXT/EPUB；
+- 查询/暂停/取消任务；
+- 不能绕过用户存储限制。
+
+### `ctx.ai`
+
+- 注册 AI 工具；
+- 声明读/写类型；
+- 声明是否需要用户确认；
+- 返回结构化 JSON；
+- AI 调用插件工具也走权限检查。
+
+### `ctx.storage`
+
+- 插件私有 KV；
+- 插件私有文件目录；
+- 数据导出/清理；
+- 不提供主 App 全量文件访问。
+
+### `ctx.log`
+
+- 插件调试日志；
+- 用户可在插件详情页查看；
+- 日志自动脱敏，不能写 token/password。
+
+## 8. 隔离和稳定性
+
+脚本运行必须满足：
+
+- 独立执行上下文；
+- CPU 执行超时；
+- 异步任务可取消；
+- 内存上限；
+- 网络并发上限；
+- 文件大小上限；
+- 崩溃不影响主 UI；
+- 异常时展示插件错误页而不是闪退；
+- 插件死循环时宿主可强制终止。
+
+建议所有脚本调用都在 coroutine/worker 边界外再包一层 runtime timeout，不能只依赖协程取消，因为脚本引擎内部可能不配合取消。
+
+## 9. 自由和安全的平衡
+
+为了做到“最大自由”，以下能力可以开放，但必须明确授权：
+
+- 任意域名网络访问；
+- 使用登录态请求上游；
+- 读取历史/书架；
+- 控制下载；
+- 向 AI 暴露工具；
+- 修改插件私有数据；
+- 注册深度阅读器动作。
+
+以下能力原则上不开放原始形式：
+
+- 明文密码；
+- 原始 Cookie/Token；
+- AI API Key；
+- 其他插件私有数据；
+- 主 App 内部数据库任意读写；
+- 无限制文件系统访问。
+
+如果未来确实需要更高权限，应该通过“受信插件 + 单独授权 + 签名/审计”的机制，而不是直接暴露全部内部 API。
+
+## 10. 插件 UI 设计约束
+
+脚本插件的 UI 第一版不直接执行 Compose 代码，而是使用声明式组件树：
+
+```js
+ctx.ui.registerPage({
+  id: 'example-page',
+  title: '示例页',
+  render: {
+    type: 'column',
+    children: [
+      { type: 'text', text: 'Hello plugin' },
+      { type: 'button', text: '刷新', action: 'refresh' }
+    ]
+  },
+  actions: {
+    async refresh() {
+      return { toast: '已刷新' }
+    }
+  }
+})
+```
+
+原因：
+
+- 避免脚本直接破坏 Compose 状态；
+- 便于主题适配；
+- 便于权限和布局约束；
+- 未来可以升级成更自由的 UI DSL。
+
+## 11. 插件界面体验
+
+用户已明确：插件界面要尽量简洁易用，小白只需要管开关和授权。
+
+因此插件 UI 分两层：
+
+### 小白模式（默认）
+
+普通用户只看到：
+
+- 插件名称、图标、作者、简介；
+- 启用/关闭开关；
+- 授权/拒绝；
+- 卸载；
+- “这个插件能做什么”的白话说明；
+- 风险级别：低 / 中 / 高；
+- 推荐默认选项。
+
+权限文案不能使用纯技术术语。例如：
+
+| 技术权限 | 小白文案 |
+|---|---|
+| `network` | 这个插件可以访问它需要的网站 |
+| `network.any_host` | 这个插件可以访问任意网站 |
+| `library.read` | 这个插件可以查看你的书架和阅读记录 |
+| `download.control` | 这个插件可以创建和管理下载任务 |
+| `account.use` | 这个插件可以代表你使用已登录账号操作 |
+| `ai.tools` | AI 可以调用这个插件提供的功能 |
+
+安装确认应类似：
+
+```text
+安装「示例源插件」？
+
+它可以：
+- 搜索和读取示例网站内容
+- 访问 example.com
+
+它还请求：
+- 创建下载任务（高风险）
+- 让 AI 调用它提供的工具
+
+[允许并安装] [只安装，不授予高风险权限] [取消]
+```
+
+### 高级模式
+
+高级用户/开发者才能看到：
+
+- 权限完整列表；
+- 脚本源码；
 - 插件日志；
-- 依赖冲突处理；
-- 卸载清理；
-- 数据迁移策略。
+- 网络域名和请求统计；
+- 文件访问统计；
+- AI 工具调用记录；
+- 插件版本和 hostApi 兼容性；
+- 调试控制台；
+- 手动重新加载；
+- 数据清理和迁移工具。
 
-## 7. 对整体架构的影响
+### 默认策略
+
+- 插件必须在 manifest 中声明权限，宿主逐项展示；
+- 用户可以对每个权限单独允许/拒绝；
+- 网络权限应展示具体域名；任意网络访问必须单独确认；
+- 安装后默认不启用高风险权限；
+- 用户不清楚时可以选择“推荐设置”；
+- 高风险权限需要逐项确认；
+- 关闭插件后必须停止脚本执行和网络任务；
+- 撤销权限后，插件继续运行时只能使用剩余权限；
+- 卸载时明确询问是否删除插件数据。
+
+## 12. 落地节奏
+
+### 阶段 P0：宿主插件地基
+
+- PluginManifest；
+- PluginRegistry；
+- 权限模型；
+- 插件启停；
+- 错误隔离；
+- 路由/设置/阅读器/数据源/AI 工具贡献点；
+- 内建功能先走插件 API。
+
+### 阶段 P1：本地脚本插件
+
+- JavaScript runtime 嵌入；
+- 本地 ZIP 导入；
+- `ctx.http` / `ctx.storage` / `ctx.log`；
+- 数据源注册；
+- 插件详情、权限确认、日志页；
+- 插件禁用/卸载。
+
+### 阶段 P2：UI 与阅读器扩展
+
+- 声明式 UI DSL；
+- 首页/详情/设置插槽；
+- 阅读器动作；
+- 下载处理器；
+- AI 工具注册。
+
+### 阶段 P3：插件生态
+
+- 插件仓库/manifest index；
+- 签名与发布者信任；
+- 版本更新和兼容性检查；
+- 回滚；
+- 用户脚本编辑器/调试控制台；
+- 远程仓库可选。
+
+## 13. 对整体架构的影响
 
 插件系统会影响这些基础设计：
 
@@ -228,14 +426,22 @@ interface PluginRegistry {
 5. 数据源不能只枚举 `jm/bika`，需要 source registry；
 6. AI 工具不能写死数组，需要 tool registry；
 7. 主题不能只支持 light/dark，需要 theme tokens；
-8. 下载器不能只认识内置章节格式，需要 download artifact 抽象。
+8. 下载器不能只认识内置章节格式，需要 download artifact 抽象；
+9. 网络层不能散落各处，需要统一 HTTP bridge；
+10. 存储层不能给插件直接数据库句柄，需要 capability-based API。
 
-因此即使第一版没有第三方插件，也必须先把这些 registry 做出来。
+因此即使第一版还没有插件市场，也必须先把这些 registry 和 sandbox 边界做出来。
 
-## 8. 不建议第一版做的事
+## 14. 明确不建议的事
 
-- 不建议第一版支持远程下载并执行任意 APK/DEX/JS；
-- 不建议把宿主全部内部 API 暴露给插件；
-- 不建议允许插件默认读取账号密码、Cookie 或 AI API Key；
-- 不建议没有签名/权限模型就开放第三方功能插件；
-- 不建议一开始做插件市场，先本地导入即可。
+- 不支持无提示静默安装/更新插件；
+- 不允许插件读取账号密码、Cookie、Token、AI API Key 原文；
+- 不允许插件绕过权限直接访问宿主数据库；
+- 不允许脚本无限 CPU/内存/网络占用；
+- 不把“用户信任”替代为唯一安全措施。
+
+## 15. 当前结论
+
+插件系统目标已从“声明式优先、脚本谨慎”调整为：
+
+> **脚本插件是一等能力。AuraApp 应该支持用户自己写 JavaScript 插件，并通过宿主权限、沙箱、审计和回滚机制控制代价。**
