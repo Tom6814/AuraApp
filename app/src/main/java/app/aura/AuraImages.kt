@@ -67,6 +67,7 @@ private class JmDescrambleFetcher(
     private val data: AuraImageRequest,
     private val context: Context,
     private val client: OkHttpClient,
+    private val requestedWidth: Int,
 ) : Fetcher {
     override suspend fun fetch(): DrawableResult = withContext(Dispatchers.IO) {
         val cacheKey = processedCacheKey()
@@ -93,14 +94,22 @@ private class JmDescrambleFetcher(
                     response.body?.bytes() ?: error("图片响应为空")
                 }
             }
-            val decoded = decodeReaderBitmap(bytes)
+            val decoded = decodeReaderBitmap(bytes, targetWidth())
                 ?: error("图片格式无法解码")
             ReaderImageMetrics.record(data.url, decoded.width, decoded.height)
             val rearranged = if (data.needsDescramble()) {
                 val imageName = data.url.substringAfterLast('/').substringBeforeLast('.')
                 val episodeId = data.photoId?.toLongOrNull() ?: 0L
                 val slices = segmentationNum(episodeId, data.scrambleId ?: 0L, imageName)
-                if (slices > 1) descrambleBitmap(decoded, slices) else decoded
+                if (slices > 1) {
+                    val rearrangedBitmap = descrambleBitmap(decoded, slices)
+                    if (rearrangedBitmap !== decoded) {
+                        decoded.recycle()
+                    }
+                    rearrangedBitmap
+                } else {
+                    decoded
+                }
             } else {
                 decoded
             }
@@ -125,6 +134,7 @@ private class JmDescrambleFetcher(
             data.photoId.orEmpty(),
             if (data.removeWatermark) "wm1" else "wm0",
             if (data.localPath != null) "local:${java.io.File(data.localPath).lastModified()}" else "net",
+            "w${targetWidth() / 256}",
         ).joinToString("|")
         val digest = MessageDigest.getInstance("SHA-256").digest(raw.toByteArray(Charsets.UTF_8))
         return digest.joinToString("") { byte -> "%02x".format(byte) }.take(32)
@@ -140,7 +150,10 @@ private class JmDescrambleFetcher(
             return null
         }
         val bytes = runCatching { file.readBytes() }.getOrNull() ?: return null
-        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+        val options = BitmapFactory.Options().apply {
+            inPreferredConfig = Bitmap.Config.RGB_565
+        }
+        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return null
         file.setLastModified(System.currentTimeMillis())
         return bitmap
     }
@@ -173,21 +186,29 @@ private class JmDescrambleFetcher(
             !url.substringAfterLast('/').endsWith(".gif", ignoreCase = true)
     }
 
-    private fun decodeReaderBitmap(bytes: ByteArray): Bitmap? {
+    private fun targetWidth(): Int {
+        val screenWidth = context.resources.displayMetrics.widthPixels.coerceAtLeast(1)
+        val readerWidth = (screenWidth * 1.25f).toInt().coerceIn(720, 1600)
+        return when {
+            data.photoId != null -> readerWidth
+            requestedWidth > 0 -> requestedWidth.coerceAtMost(readerWidth)
+            else -> readerWidth
+        }
+    }
+
+    private fun decodeReaderBitmap(bytes: ByteArray, targetWidth: Int): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
             return null
         }
-        val screenWidth = context.resources.displayMetrics.widthPixels.coerceAtLeast(1)
-        val targetWidth = (screenWidth * 1.25f).toInt().coerceIn(720, 1600)
         var sampleSize = 1
         while (bounds.outWidth / (sampleSize * 2) >= targetWidth) {
             sampleSize *= 2
         }
         val decodeOptions = BitmapFactory.Options().apply {
             inSampleSize = sampleSize
-            inPreferredConfig = Bitmap.Config.ARGB_8888
+            inPreferredConfig = Bitmap.Config.RGB_565
         }
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOptions)
     }
@@ -200,7 +221,8 @@ private class JmDescrambleFetcher(
             options: Options,
             imageLoader: ImageLoader,
         ): Fetcher {
-            return JmDescrambleFetcher(data, options.context, client)
+            val requestedWidth = (options.size.width as? coil.size.Dimension.Pixels)?.px ?: 0
+            return JmDescrambleFetcher(data, options.context, client, requestedWidth)
         }
     }
 }

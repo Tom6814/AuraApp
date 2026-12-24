@@ -1512,6 +1512,7 @@ private fun ComicDetailScreen(
                             }
                         }
                     }
+                    if (!LayoutConfig.detailHideComments.value) {
                     Text(
                         text = "评论",
                         modifier = Modifier.padding(top = 26.dp),
@@ -1728,6 +1729,7 @@ private fun ComicDetailScreen(
                         }
                     }
                     Spacer(modifier = Modifier.height(24.dp))
+                    }
                 }
             }
         }
@@ -1953,12 +1955,18 @@ private fun ComicReaderScreen(
                 userScrollEnabled = zoomScale <= 1f,
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer {
-                        scaleX = zoomScale
-                        scaleY = zoomScale
-                        translationX = zoomOffset.x
-                        translationY = zoomOffset.y
-                    },
+                    .then(
+                        if (zoomScale > 1f) {
+                            Modifier.graphicsLayer {
+                                scaleX = zoomScale
+                                scaleY = zoomScale
+                                translationX = zoomOffset.x
+                                translationY = zoomOffset.y
+                            }
+                        } else {
+                            Modifier
+                        },
+                    ),
             ) {
                 items(
                     count = pages.size,
