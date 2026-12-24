@@ -34,13 +34,19 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val preferences = getSharedPreferences("aura_launch", MODE_PRIVATE)
         val ageConfirmed = preferences.getBoolean("age_confirmed", false)
+        val storedMode = preferences.getString("selected_mode", null)
+            ?.let { value -> runCatching { ClientMode.valueOf(value) }.getOrNull() }
 
         setContent {
             AuraAppTheme {
                 AuraRoot(
                     initialAgeConfirmed = ageConfirmed,
+                    initialMode = storedMode,
                     onAgeConfirmed = {
                         preferences.edit().putBoolean("age_confirmed", true).apply()
+                    },
+                    onModeSelected = { mode ->
+                        preferences.edit().putString("selected_mode", mode.name).apply()
                     },
                 )
             }
@@ -51,10 +57,14 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun AuraRoot(
     initialAgeConfirmed: Boolean,
+    initialMode: ClientMode?,
     onAgeConfirmed: () -> Unit,
+    onModeSelected: (ClientMode) -> Unit,
 ) {
     var ageConfirmed by remember { mutableStateOf(initialAgeConfirmed) }
-    var selectedMode by remember { mutableStateOf<ClientMode?>(null) }
+    var selectedMode by remember { mutableStateOf(initialMode) }
+    var showSettings by remember { mutableStateOf(false) }
+    val mode = selectedMode
 
     Surface(modifier = Modifier.fillMaxSize()) {
         when {
@@ -64,12 +74,23 @@ fun AuraRoot(
                     onAgeConfirmed()
                 },
             )
-            selectedMode == null -> ModeSelectionScreen(
-                onModeSelected = { selectedMode = it },
+            mode == null -> ModeSelectionScreen(
+                onModeSelected = {
+                    selectedMode = it
+                    onModeSelected(it)
+                },
+            )
+            showSettings -> SettingsScreen(
+                mode = mode,
+                onModeSelected = {
+                    selectedMode = it
+                    onModeSelected(it)
+                },
+                onBack = { showSettings = false },
             )
             else -> HomeScreen(
-                mode = selectedMode!!,
-                onChangeMode = { selectedMode = null },
+                mode = mode,
+                onOpenSettings = { showSettings = true },
             )
         }
     }
@@ -172,7 +193,7 @@ private fun ModeCard(
 @Composable
 private fun HomeScreen(
     mode: ClientMode,
-    onChangeMode: () -> Unit,
+    onOpenSettings: () -> Unit,
 ) {
     val capabilities = when (mode) {
         ClientMode.Aura -> ProviderCapabilities.Aura
@@ -210,12 +231,81 @@ private fun HomeScreen(
         CapabilityRow("云端同步", capabilities.sync)
 
         OutlinedButton(
-            onClick = onChangeMode,
+            onClick = onOpenSettings,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 24.dp),
         ) {
-            Text("重新选择模式")
+            Text("设置")
+        }
+    }
+}
+
+@Composable
+private fun SettingsScreen(
+    mode: ClientMode,
+    onModeSelected: (ClientMode) -> Unit,
+    onBack: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(24.dp),
+    ) {
+        Text(
+            text = "设置",
+            style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.Bold,
+        )
+        Text(
+            text = "运行模式",
+            modifier = Modifier.padding(top = 24.dp),
+            style = MaterialTheme.typography.titleLarge,
+        )
+        Text(
+            text = "切换后会记住你的选择；之后启动不再重复询问。",
+            modifier = Modifier.padding(top = 4.dp),
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        ModeSettingButton(
+            title = "Aura 模式",
+            selected = mode == ClientMode.Aura,
+            onClick = { onModeSelected(ClientMode.Aura) },
+        )
+        ModeSettingButton(
+            title = "本地模式",
+            selected = mode == ClientMode.Local,
+            onClick = { onModeSelected(ClientMode.Local) },
+        )
+        OutlinedButton(
+            onClick = onBack,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 24.dp),
+        ) {
+            Text("返回")
+        }
+    }
+}
+
+@Composable
+private fun ModeSettingButton(
+    title: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val modifier = Modifier
+        .fillMaxWidth()
+        .padding(top = 12.dp)
+
+    if (selected) {
+        Button(onClick = onClick, modifier = modifier) {
+            Text("$title（当前）")
+        }
+    } else {
+        OutlinedButton(onClick = onClick, modifier = modifier) {
+            Text(title)
         }
     }
 }
