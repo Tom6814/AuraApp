@@ -43,6 +43,7 @@ dependencies {
     implementation(project(":core:provider-aura"))
     implementation(project(":core:provider-local"))
     implementation(project(":core:plugin-api"))
+    implementation("org.mozilla:rhino:1.7.15")
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

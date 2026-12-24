@@ -144,6 +144,7 @@ fun PluginScreen(
     } else {
         PluginDetailScreen(
             plugin = selected,
+            host = host,
             onEnabledChanged = { enabled -> setPluginEnabled(selected, enabled) },
             onUninstall = {
                 scope.launch {
@@ -208,7 +209,7 @@ private fun PluginListScreen(
             Column(modifier = Modifier.padding(18.dp)) {
                 Text("第三方插件", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Text(
-                    text = "当前支持声明式皮肤包（JSON 或包含 plugin.json 的 ZIP）。JS/WASM 插件运行时还在接入；第三方插件永远不能执行 .so、APK 或任意本机二进制。",
+                    text = "支持声明式皮肤包（aura.theme/v1）和沙箱脚本插件（aura.script/v1，ZIP 内含 plugin.json 与 main.js）。脚本运行在纯 JVM 沙箱里：无法访问 Java 类、文件或网络，只能调用 aura.log/notify/pref 宿主接口；第三方插件永远不能执行 .so、APK 或任意本机二进制。",
                     modifier = Modifier.padding(top = 6.dp),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -297,12 +298,15 @@ private fun PluginCard(
 @Composable
 private fun PluginDetailScreen(
     plugin: InstalledPlugin,
+    host: AndroidPluginHost,
     onEnabledChanged: (Boolean) -> Unit,
     onUninstall: () -> Unit,
     onBack: () -> Unit,
     onRefresh: () -> Unit,
     modifier: Modifier,
 ) {
+    val detailContext = LocalContext.current
+    val detailScope = rememberCoroutineScope()
     var refreshLogs by remember { mutableStateOf(0) }
     var confirmUninstall by remember { mutableStateOf(false) }
     val metrics = remember(refreshLogs) { WatermarkPluginMetrics.snapshot() }
@@ -390,6 +394,14 @@ private fun PluginDetailScreen(
             plugin.manifest.permissions.sortedBy { it.risk.ordinal }.forEach { permission ->
                 PermissionRow(permission = permission)
             }
+        }
+        if (plugin.manifest.type == PluginType.Script) {
+            ScriptPluginSection(
+                plugin = plugin,
+                host = host,
+                context = detailContext,
+                scope = detailScope,
+            )
         }
         if (plugin.manifest.id == AndroidPluginHost.WATERMARK_PLUGIN_ID) {
             Row(
@@ -591,4 +603,118 @@ private fun riskLabel(risk: PluginRisk): String {
 
 private fun formatTime(epochMillis: Long): String {
     return SimpleDateFormat("MM-dd HH:mm:ss", Locale.getDefault()).format(Date(epochMillis))
+}
+
+
+@Composable
+private fun ScriptPluginSection(
+    plugin: InstalledPlugin,
+    host: AndroidPluginHost,
+    context: android.content.Context,
+    scope: kotlinx.coroutines.CoroutineScope,
+) {
+    var logText by remember(plugin.manifest.id) { mutableStateOf(host.readScriptLog(plugin.manifest.id)) }
+    var running by remember { mutableStateOf(false) }
+    val actions = plugin.manifest.metadata["actions"].orEmpty()
+        .split(",")
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+
+    Text(
+        text = "动作",
+        modifier = Modifier.padding(top = 26.dp),
+        style = MaterialTheme.typography.titleLarge,
+        fontWeight = FontWeight.Bold,
+    )
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 10.dp),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            if (!plugin.enabled) {
+                Text(
+                    text = "插件处于关闭状态；打开总开关后才能运行动作。",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else if (actions.isEmpty()) {
+                Text(
+                    text = "这个脚本没有声明动作。",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                actions.forEach { action ->
+                    TextButton(
+                        enabled = !running,
+                        onClick = {
+                            scope.launch {
+                                running = true
+                                val loaded = host.loadScriptPlugin(plugin.manifest.id)
+                                if (loaded == null) {
+                                    host.appendScriptLog(plugin.manifest.id, "动作 $action：插件加载失败")
+                                } else {
+                                    val bridge = ScriptPluginHostBridge(
+                                        appContext = context.applicationContext,
+                                        pluginId = plugin.manifest.id,
+                                        permissions = plugin.manifest.permissions,
+                                        sink = { line -> host.appendScriptLog(plugin.manifest.id, line) },
+                                    )
+                                    val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                                        AuraScriptRuntime.invoke(loaded.script, bridge, "onAction", action)
+                                    }
+                                    when (result) {
+                                        is AuraScriptRuntime.InvokeResult.Ok ->
+                                            host.appendScriptLog(plugin.manifest.id, "动作 $action 完成")
+                                        is AuraScriptRuntime.InvokeResult.Error ->
+                                            host.appendScriptLog(plugin.manifest.id, "动作 $action 失败：${result.message}")
+                                    }
+                                }
+                                logText = host.readScriptLog(plugin.manifest.id)
+                                running = false
+                            }
+                        },
+                    ) {
+                        Text(if (running) "运行中…" else "运行：$action")
+                    }
+                }
+            }
+        }
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 20.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "脚本日志",
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+        )
+        TextButton(onClick = {
+            host.clearScriptLog(plugin.manifest.id)
+            logText = ""
+        }) {
+            Text("清空")
+        }
+    }
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 10.dp),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+    ) {
+        Text(
+            text = logText.ifBlank { "还没有日志。" },
+            modifier = Modifier.padding(16.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
 }

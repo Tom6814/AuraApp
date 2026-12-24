@@ -532,3 +532,19 @@ ctx.ui.registerPage({
 插件系统目标已从“声明式优先、脚本谨慎”调整为：
 
 > **脚本插件是一等能力。AuraApp 以 JavaScript/QuickJS 服务普通脚本作者，以 WASM 服务多语言高性能插件；第三方插件禁止执行 `.so`/APK 原生代码/任意本机二进制，系统能力只能通过宿主受控接口获得。Rust 用于 App 自带核心能力和内建插件，所有高风险能力都通过权限、审计、隔离和回滚控制。去水印作为第一个自带内建插件验证这条链路。**
+
+## 4.2 aura.script/v1 —— 脚本插件（沙箱 JavaScript）
+
+首个可执行插件格式，运行在 Rhino 纯 JVM 解释沙箱中，**不打包、不执行任何原生代码**：
+
+- ZIP 包：必须包含 `plugin.json` 和 `main.js`；manifest ≤128 KiB，脚本 ≤64 KiB，整包 ≤512 KiB。
+- 清单字段：`format=aura.script/v1`、`type=Script`、`runtime=JavaScript`、`hostApi=2026.1`、可选 `actions`（字符串数组，显示为插件页动作按钮）、`description`。
+- 权限白名单：当前只允许声明 `SystemNotifications`；其他权限声明会被拒绝安装。
+- 沙箱约束：ClassShutter 全拒（脚本触碰不到任何 Java 类）、解释模式、指令数上限（死循环会被终止）、无网络/文件/反射能力。
+- 宿主接口 `aura.*`（全部经宿主侧权限强制校验）：
+  - `aura.log(message)` —— 写入插件页可见的脚本日志（保留最近 50 条）；
+  - `aura.notify(title, body)` —— 系统通知，需要 `SystemNotifications` 权限；
+  - `aura.setPref(key, value)` / `aura.getPref(key)` —— 插件私有键值存储（与其他插件隔离）。
+- 脚本入口：定义 `function onAction(action)`；用户在插件详情页点击动作按钮时以动作名调用。
+
+示例见 `examples/plugins/demo-script/`。

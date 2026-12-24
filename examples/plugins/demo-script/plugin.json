@@ -1,0 +1,13 @@
+{
+  "format": "aura.script/v1",
+  "id": "demo.notify-clock",
+  "name": "整点报时示例",
+  "version": "1.0.0",
+  "type": "Script",
+  "runtime": "JavaScript",
+  "hostApi": "2026.1",
+  "publisher": "Aura 示例",
+  "description": "演示脚本插件沙箱与宿主接口：发通知、读写插件私有存储、写日志。",
+  "permissions": ["SystemNotifications"],
+  "actions": ["发送通知", "计数测试"]
+}

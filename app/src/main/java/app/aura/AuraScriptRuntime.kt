@@ -1,0 +1,180 @@
+package app.aura
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.Context as AndroidContext
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import org.mozilla.javascript.BaseFunction
+import org.mozilla.javascript.ClassShutter
+import org.mozilla.javascript.Context
+import org.mozilla.javascript.ContextFactory
+import org.mozilla.javascript.Function
+import org.mozilla.javascript.Scriptable
+import org.mozilla.javascript.ScriptableObject
+
+/**
+ * 脚本插件沙箱运行时（Rhino 纯 JVM 解释执行）：
+ * - 禁止一切 Java 类访问（ClassShutter 全拒）
+ * - 解释模式 + 指令数上限，超时/死循环会被终止
+ * - 插件只能通过 aura.* 宿主接口触碰系统能力，权限在宿主侧强制校验
+ */
+object AuraScriptRuntime {
+
+    interface HostBridge {
+        fun log(message: String)
+        fun notify(title: String, body: String): String
+        fun setPref(key: String, value: String)
+        fun getPref(key: String): String?
+    }
+
+    sealed interface InvokeResult {
+        data class Ok(val value: String?) : InvokeResult
+        data class Error(val message: String) : InvokeResult
+    }
+
+    private const val MAX_INSTRUCTIONS = 1_500_000
+
+    private class SandboxFactory : ContextFactory() {
+        override fun makeContext(): Context {
+            val cx = super.makeContext()
+            cx.optimizationLevel = -1
+            cx.instructionObserverThreshold = 50_000
+            cx.setClassShutter(ClassShutter { false })
+            return cx
+        }
+
+        override fun observeInstructionCount(cx: Context, instructionCount: Int) {
+            if (instructionCount > MAX_INSTRUCTIONS) {
+                throw RuntimeException("脚本执行超限，已终止")
+            }
+        }
+    }
+
+    private val factory = SandboxFactory()
+
+    private const val PRELUDE = """
+        var aura = {
+            log: function(message) { _host_call('log', String(message)); },
+            notify: function(title, body) {
+                var result = _host_call('notify', JSON.stringify({title: String(title), body: String(body)}));
+                if (result !== null && result !== undefined && result !== 'ok') { throw new Error(String(result)); }
+            },
+            setPref: function(key, value) { _host_call('setPref', JSON.stringify({key: String(key), value: String(value)})); },
+            getPref: function(key) { return _host_call('getPref', String(key)); }
+        };
+    """
+
+    fun invoke(
+        script: String,
+        bridge: HostBridge,
+        function: String,
+        argument: String?,
+    ): InvokeResult {
+        val cx = factory.enterContext()
+        return try {
+            val scope = cx.initSafeStandardObjects(null, true)
+            val hostFn = object : BaseFunction() {
+                override fun call(
+                    callCx: Context,
+                    callScope: Scriptable,
+                    thisObj: Scriptable?,
+                    args: Array<out Any?>,
+                ): Any? {
+                    val name = args.getOrNull(0)?.let(Context::toString) ?: return null
+                    val payload = args.getOrNull(1)?.let(Context::toString)
+                    return runCatching { dispatch(bridge, name, payload) }
+                        .getOrElse { "错误：${it.message ?: "宿主调用失败"}" }
+                }
+            }
+            ScriptableObject.putProperty(scope, "_host_call", hostFn)
+            cx.evaluateString(scope, PRELUDE, "prelude.js", 1, null)
+            cx.evaluateString(scope, script, "main.js", 1, null)
+            val candidate = ScriptableObject.getProperty(scope, function)
+            if (candidate !is Function) {
+                return InvokeResult.Error("插件没有定义 $function()")
+            }
+            val result = candidate.call(cx, scope, scope, arrayOf(argument))
+            InvokeResult.Ok(if (result == org.mozilla.javascript.Undefined.instance) null else result?.toString())
+        } catch (error: Throwable) {
+            InvokeResult.Error(error.message ?: "脚本执行失败")
+        } finally {
+            Context.exit()
+        }
+    }
+
+    private fun dispatch(bridge: HostBridge, name: String, payload: String?): String? {
+        return when (name) {
+            "log" -> {
+                bridge.log(payload.orEmpty())
+                null
+            }
+            "notify" -> {
+                val json = org.json.JSONObject(payload ?: "{}")
+                bridge.notify(json.optString("title"), json.optString("body"))
+            }
+            "setPref" -> {
+                val json = org.json.JSONObject(payload ?: "{}")
+                bridge.setPref(json.optString("key"), json.optString("value"))
+                null
+            }
+            "getPref" -> bridge.getPref(payload.orEmpty())
+            else -> "未知宿主接口：$name"
+        }
+    }
+}
+
+/** 脚本插件的宿主能力实现：权限在这里强制校验。 */
+class ScriptPluginHostBridge(
+    private val appContext: AndroidContext,
+    private val pluginId: String,
+    private val permissions: Set<app.aura.core.plugin.PluginPermission>,
+    private val sink: (String) -> Unit,
+) : AuraScriptRuntime.HostBridge {
+
+    override fun log(message: String) {
+        sink(message.take(500))
+    }
+
+    override fun notify(title: String, body: String): String {
+        if (app.aura.core.plugin.PluginPermission.SystemNotifications !in permissions) {
+            return "插件没有 SystemNotifications 权限"
+        }
+        val manager = appContext.getSystemService(NotificationManager::class.java) ?: return "系统通知服务不可用"
+        if (Build.VERSION.SDK_INT >= 33) {
+            val granted = ContextCompat.checkSelfPermission(
+                appContext,
+                android.Manifest.permission.POST_NOTIFICATIONS,
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                return "App 还没有通知权限；请在系统设置里允许 AuraApp 通知"
+            }
+        }
+        if (Build.VERSION.SDK_INT >= 26) {
+            manager.createNotificationChannel(
+                NotificationChannel("plugin", "插件通知", NotificationManager.IMPORTANCE_DEFAULT),
+            )
+        }
+        val notification = NotificationCompat.Builder(appContext, "plugin")
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle(title.ifBlank { "插件通知" }.take(80))
+            .setContentText(body.take(240))
+            .setAutoCancel(true)
+            .build()
+        manager.notify((pluginId.hashCode() and 0xFFFF) + (System.currentTimeMillis() % 1000).toInt(), notification)
+        return "ok"
+    }
+
+    override fun setPref(key: String, value: String) {
+        if (key.length > 64 || value.length > 2048) {
+            return
+        }
+        prefs().edit().putString(key, value).apply()
+    }
+
+    override fun getPref(key: String): String? = prefs().getString(key, null)
+
+    private fun prefs() = appContext.getSharedPreferences("aura_plugin_data_$pluginId", AndroidContext.MODE_PRIVATE)
+}

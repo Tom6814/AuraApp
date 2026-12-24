@@ -30,12 +30,22 @@ class AndroidPluginHost(
             return PluginInstallResult.Failure("插件包超过 512 KiB 限制")
         }
         return runCatching {
-            val manifestText = extractManifestText(packageBytes)
+            val files = extractPackageFiles(packageBytes)
+            val manifestText = files["plugin.json"]
                 ?: return PluginInstallResult.Failure("没有找到 plugin.json；当前支持 JSON 或 ZIP 插件包")
             val root = Json.parseToJsonElement(manifestText).jsonObject
-            val plugin = parseThemePlugin(root)
-            storeThemePlugin(plugin, manifestText)
-            PluginInstallResult.Success(plugin.installed(enabled = false))
+            when {
+                root.string("type").equals(PluginType.Script.name, ignoreCase = true) -> {
+                    val plugin = parseScriptPlugin(root, files)
+                    storeScriptPlugin(plugin, manifestText)
+                    PluginInstallResult.Success(plugin.installed(enabled = false))
+                }
+                else -> {
+                    val plugin = parseThemePlugin(root)
+                    storeThemePlugin(plugin, manifestText)
+                    PluginInstallResult.Success(plugin.installed(enabled = false))
+                }
+            }
         }.getOrElse { error ->
             PluginInstallResult.Failure(error.message ?: "插件包解析失败")
         }
@@ -46,15 +56,20 @@ class AndroidPluginHost(
             preferences.edit().putBoolean("watermark_removal_enabled", true).apply()
             return
         }
-        val plugin = loadThemePlugin(pluginId) ?: return
-        val color = plugin.primaryColor
-        preferences.edit()
-            .putString("theme_preset", AuraThemePreset.Custom.name)
-            .putLong("theme_custom_primary", color)
-            .putString("theme_custom_light", encodeOverrides(plugin.lightOverrides))
-            .putString("theme_custom_dark", encodeOverrides(plugin.darkOverrides))
-            .putLong("theme_custom_overrides_for", color)
-            .apply()
+        loadThemePlugin(pluginId)?.let { plugin ->
+            val color = plugin.primaryColor
+            preferences.edit()
+                .putString("theme_preset", AuraThemePreset.Custom.name)
+                .putLong("theme_custom_primary", color)
+                .putString("theme_custom_light", encodeOverrides(plugin.lightOverrides))
+                .putString("theme_custom_dark", encodeOverrides(plugin.darkOverrides))
+                .putLong("theme_custom_overrides_for", color)
+                .apply()
+            return
+        }
+        if (loadScriptPlugin(pluginId) != null) {
+            preferences.edit().putBoolean(scriptEnabledKey(pluginId), true).apply()
+        }
     }
 
     override suspend fun disable(pluginId: String) {
@@ -62,9 +77,14 @@ class AndroidPluginHost(
             preferences.edit().putBoolean("watermark_removal_enabled", false).apply()
             return
         }
-        val plugin = loadThemePlugin(pluginId) ?: return
-        if (isThemePluginActive(plugin)) {
-            preferences.edit().putString("theme_preset", AuraThemePreset.Paper.name).apply()
+        loadThemePlugin(pluginId)?.let { plugin ->
+            if (isThemePluginActive(plugin)) {
+                preferences.edit().putString("theme_preset", AuraThemePreset.Paper.name).apply()
+            }
+            return
+        }
+        if (loadScriptPlugin(pluginId) != null) {
+            preferences.edit().putBoolean(scriptEnabledKey(pluginId), false).apply()
         }
     }
 
@@ -82,11 +102,22 @@ class AndroidPluginHost(
             .putString(THEME_PLUGIN_INDEX_KEY, JsonArray(ids.map { JsonPrimitive(it) }).toString())
             .remove(themePluginKey(pluginId))
             .apply()
+        val scriptIds = scriptPluginIds().filterNot { it == pluginId }
+        preferences.edit()
+            .putString(SCRIPT_PLUGIN_INDEX_KEY, JsonArray(scriptIds.map { JsonPrimitive(it) }).toString())
+            .remove(scriptPluginKey(pluginId))
+            .remove(scriptSourceKey(pluginId))
+            .remove(scriptEnabledKey(pluginId))
+            .remove(scriptLogKey(pluginId))
+            .apply()
     }
 
     override suspend fun installed(): List<InstalledPlugin> {
         val themes = themePluginIds().mapNotNull(::loadThemePlugin).map { plugin ->
             plugin.installed(enabled = isThemePluginActive(plugin))
+        }
+        val scripts = scriptPluginIds().mapNotNull(::loadScriptPlugin).map { plugin ->
+            plugin.installed(enabled = preferences.getBoolean(scriptEnabledKey(plugin.manifest.id), false))
         }
         return listOf(
             InstalledPlugin(
@@ -96,7 +127,7 @@ class AndroidPluginHost(
                 builtIn = true,
                 removable = false,
             ),
-        ) + themes
+        ) + themes + scripts
     }
 
     private fun parseThemePlugin(root: JsonObject): ThemePluginPackage {
@@ -185,38 +216,41 @@ class AndroidPluginHost(
     }
 
 
-    private fun extractManifestText(packageBytes: ByteArray): String? {
+    private fun extractPackageFiles(packageBytes: ByteArray): Map<String, String> {
         val directText = runCatching { packageBytes.decodeToString() }.getOrNull()
         if (directText?.trimStart()?.startsWith("{") == true) {
-            return directText
+            return mapOf("plugin.json" to directText)
         }
+        val files = mutableMapOf<String, String>()
         ZipInputStream(ByteArrayInputStream(packageBytes)).use { zip ->
             while (true) {
                 val entry = zip.nextEntry ?: break
                 if (entry.isDirectory) {
                     continue
                 }
-                val normalizedName = entry.name.replace('\\', '/').trimStart('/')
-                if (normalizedName == "plugin.json" || normalizedName.endsWith("/plugin.json")) {
-                    val output = java.io.ByteArrayOutputStream()
-                    val buffer = ByteArray(4096)
-                    var total = 0
-                    while (true) {
-                        val count = zip.read(buffer)
-                        if (count < 0) {
-                            break
-                        }
-                        total += count
-                        if (total > MAX_MANIFEST_BYTES) {
-                            throw IllegalArgumentException("plugin.json 超过 128 KiB 限制")
-                        }
-                        output.write(buffer, 0, count)
-                    }
-                    return output.toByteArray().decodeToString()
+                val normalizedName = entry.name.replace('\\', '/').trimStart('/').substringAfterLast('/')
+                if (normalizedName != "plugin.json" && normalizedName != "main.js") {
+                    continue
                 }
+                val output = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(4096)
+                var total = 0
+                val cap = if (normalizedName == "plugin.json") MAX_MANIFEST_BYTES else MAX_SCRIPT_BYTES
+                while (true) {
+                    val count = zip.read(buffer)
+                    if (count < 0) {
+                        break
+                    }
+                    total += count
+                    if (total > cap) {
+                        throw IllegalArgumentException("$normalizedName 超过大小限制")
+                    }
+                    output.write(buffer, 0, count)
+                }
+                files[normalizedName] = output.toByteArray().decodeToString()
             }
         }
-        return null
+        return files
     }
 
     private fun storeThemePlugin(plugin: ThemePluginPackage, manifestText: String) {
@@ -270,6 +304,137 @@ class AndroidPluginHost(
         return (this[name] as? JsonPrimitive)?.contentOrNull.orEmpty()
     }
 
+    private fun parseScriptPlugin(root: JsonObject, files: Map<String, String>): ScriptPluginPackage {
+        if (root.string("format") != SCRIPT_FORMAT) {
+            throw IllegalArgumentException("脚本插件 format 必须是 $SCRIPT_FORMAT")
+        }
+        if (!root.string("runtime").equals(PluginRuntime.JavaScript.name, ignoreCase = true)) {
+            throw IllegalArgumentException("脚本插件必须使用 JavaScript 运行时")
+        }
+        if (root.string("hostApi") != "2026.1") {
+            throw IllegalArgumentException("插件 hostApi 与当前 App 不兼容")
+        }
+        val id = root.string("id")
+        if (!PLUGIN_ID_REGEX.matches(id)) {
+            throw IllegalArgumentException("插件 id 只能使用小写字母、数字、点、下划线和短横线")
+        }
+        if (id == WATERMARK_PLUGIN_ID) {
+            throw IllegalArgumentException("插件 id 与内建插件冲突")
+        }
+        val name = root.string("name")
+        val version = root.string("version")
+        if (name.isBlank() || version.isBlank()) {
+            throw IllegalArgumentException("插件缺少 name 或 version")
+        }
+        val entry = root.string("entry").ifBlank { "main.js" }
+        if (entry != "main.js") {
+            throw IllegalArgumentException("当前脚本入口固定为 main.js")
+        }
+        val script = files["main.js"]
+            ?: throw IllegalArgumentException("脚本插件包里没有 main.js；请用 ZIP 打包 plugin.json 和 main.js")
+        if (script.length > MAX_SCRIPT_BYTES) {
+            throw IllegalArgumentException("脚本超过 64 KiB 限制")
+        }
+        val permissions = ((root["permissions"] as? JsonArray).orEmpty()).mapNotNull { element ->
+            val value = (element as? JsonPrimitive)?.contentOrNull
+            PluginPermission.entries.firstOrNull { permission -> permission.name.equals(value.orEmpty(), ignoreCase = true) }
+        }.toSet()
+        if ((permissions - SCRIPT_ALLOWED_PERMISSIONS).isNotEmpty()) {
+            throw IllegalArgumentException("脚本插件当前只能声明：SystemNotifications")
+        }
+        val actions = ((root["actions"] as? JsonArray).orEmpty())
+            .mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim() }
+            .filter { it.isNotEmpty() }
+            .take(8)
+        return ScriptPluginPackage(
+            manifest = PluginManifest(
+                id = id,
+                name = name,
+                version = version,
+                type = PluginType.Script,
+                runtime = PluginRuntime.JavaScript,
+                hostApi = "2026.1",
+                publisher = root.string("publisher").ifBlank { null },
+                homepage = root.string("homepage").ifBlank { null },
+                entry = entry,
+                permissions = permissions,
+                metadata = buildMap {
+                    if (actions.isNotEmpty()) {
+                        put("actions", actions.joinToString(","))
+                    }
+                    root.string("description").takeIf { it.isNotBlank() }?.let { put("description", it) }
+                },
+            ),
+            script = script,
+        )
+    }
+
+    private fun storeScriptPlugin(plugin: ScriptPluginPackage, manifestText: String) {
+        val ids = (scriptPluginIds() + plugin.manifest.id).distinct()
+        preferences.edit()
+            .putString(SCRIPT_PLUGIN_INDEX_KEY, JsonArray(ids.map { JsonPrimitive(it) }).toString())
+            .putString(scriptPluginKey(plugin.manifest.id), manifestText)
+            .putString(scriptSourceKey(plugin.manifest.id), plugin.script)
+            .apply()
+    }
+
+    private fun scriptPluginIds(): List<String> {
+        val text = preferences.getString(SCRIPT_PLUGIN_INDEX_KEY, null) ?: return emptyList()
+        return runCatching {
+            Json.parseToJsonElement(text).jsonArray.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+        }.getOrDefault(emptyList())
+    }
+
+    fun loadScriptPlugin(pluginId: String): ScriptPluginPackage? {
+        val text = preferences.getString(scriptPluginKey(pluginId), null) ?: return null
+        val script = preferences.getString(scriptSourceKey(pluginId), null) ?: return null
+        return runCatching {
+            val parsed = parseScriptPlugin(
+                Json.parseToJsonElement(text).jsonObject,
+                mapOf("plugin.json" to text, "main.js" to script),
+            )
+            parsed
+        }.getOrNull()
+    }
+
+    fun isScriptPluginEnabled(pluginId: String): Boolean {
+        return preferences.getBoolean(scriptEnabledKey(pluginId), false)
+    }
+
+    fun appendScriptLog(pluginId: String, line: String) {
+        val existing = preferences.getString(scriptLogKey(pluginId), null).orEmpty()
+        val lines = (existing.lines().filter { it.isNotBlank() } + line).takeLast(50)
+        preferences.edit().putString(scriptLogKey(pluginId), lines.joinToString("\n")).apply()
+    }
+
+    fun readScriptLog(pluginId: String): String {
+        return preferences.getString(scriptLogKey(pluginId), null).orEmpty()
+    }
+
+    fun clearScriptLog(pluginId: String) {
+        preferences.edit().remove(scriptLogKey(pluginId)).apply()
+    }
+
+    private fun scriptPluginKey(pluginId: String): String = "script_plugin_$pluginId"
+    private fun scriptSourceKey(pluginId: String): String = "script_source_$pluginId"
+    private fun scriptEnabledKey(pluginId: String): String = "script_enabled_$pluginId"
+    private fun scriptLogKey(pluginId: String): String = "script_log_$pluginId"
+
+    private fun ScriptPluginPackage.installed(enabled: Boolean): InstalledPlugin {
+        return InstalledPlugin(
+            manifest = manifest,
+            enabled = enabled,
+            grantedPermissions = manifest.permissions,
+            builtIn = false,
+            removable = true,
+        )
+    }
+
+    data class ScriptPluginPackage(
+        val manifest: PluginManifest,
+        val script: String,
+    )
+
     private data class ThemePluginPackage(
         val manifest: PluginManifest,
         val primaryColor: Long,
@@ -280,6 +445,12 @@ class AndroidPluginHost(
     companion object {
         const val WATERMARK_PLUGIN_ID = "builtin.jm-watermark-cleaner"
         private const val THEME_FORMAT = "aura.theme/v1"
+        private const val SCRIPT_FORMAT = "aura.script/v1"
+        private const val SCRIPT_PLUGIN_INDEX_KEY = "script_plugin_index"
+        private const val MAX_SCRIPT_BYTES = 64 * 1024
+        private val SCRIPT_ALLOWED_PERMISSIONS = setOf(
+            PluginPermission.SystemNotifications,
+        )
         private const val THEME_PLUGIN_INDEX_KEY = "theme_plugin_index"
         private const val MAX_PACKAGE_BYTES = 512 * 1024
         private const val MAX_MANIFEST_BYTES = 128 * 1024
