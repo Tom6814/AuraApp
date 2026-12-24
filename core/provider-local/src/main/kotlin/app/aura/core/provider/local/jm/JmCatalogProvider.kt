@@ -96,6 +96,7 @@ class JmCatalogProvider(
                 index = index,
                 imageUrl = imageUrl(id, name, imageDomain),
                 scrambleId = scrambleId,
+                photoId = id,
             )
         }
         return ChapterDetail(

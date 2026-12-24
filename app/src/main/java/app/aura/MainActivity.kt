@@ -42,8 +42,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalContext
 import app.aura.core.domain.ClientMode
+import app.aura.core.domain.ClientProviderBundle
 import app.aura.core.domain.ProviderCapabilities
+import app.aura.core.provider.local.LocalProviderFactory
 import app.aura.ui.theme.AuraAppTheme
 
 class MainActivity : ComponentActivity() {
@@ -82,6 +85,12 @@ fun AuraRoot(
     var selectedMode by remember { mutableStateOf(initialMode) }
     var showSettings by remember { mutableStateOf(false) }
     val mode = selectedMode
+    val context = LocalContext.current
+    val providers = remember {
+        LocalProviderFactory(
+            credentialStore = AndroidLocalCredentialStore(context.applicationContext),
+        ).create()
+    }
 
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         AuraBackdrop {
@@ -100,6 +109,7 @@ fun AuraRoot(
                 )
                 showSettings -> SettingsScreen(
                     mode = mode,
+                    providers = providers,
                     onModeSelected = {
                         selectedMode = it
                         onModeSelected(it)
@@ -108,6 +118,7 @@ fun AuraRoot(
                 )
                 else -> HomeScreen(
                     mode = mode,
+                    providers = providers,
                     onOpenSettings = { showSettings = true },
                 )
             }
@@ -429,139 +440,50 @@ private fun SoftPill(text: String) {
 @Composable
 private fun HomeScreen(
     mode: ClientMode,
+    providers: ClientProviderBundle,
     onOpenSettings: () -> Unit,
 ) {
-    val capabilities = when (mode) {
-        ClientMode.Aura -> ProviderCapabilities.Aura
-        ClientMode.Local -> ProviderCapabilities.Local
-    }
-    val isAura = mode == ClientMode.Aura
-
     Column(
         modifier = Modifier
             .fillMaxSize()
             .systemBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 22.dp, vertical = 18.dp),
+            .padding(horizontal = 18.dp, vertical = 14.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             BrandHeader(modifier = Modifier.weight(1f))
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = MaterialTheme.colorScheme.primaryContainer,
+            ) {
+                Text(
+                    text = if (mode == ClientMode.Aura) "Aura" else "本地",
+                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
             TextButton(onClick = onOpenSettings) {
                 Text("设置")
             }
         }
-
-        Card(
+        CatalogExperience(
+            providers = providers,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 24.dp),
-            shape = RoundedCornerShape(32.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.primaryContainer,
-            ),
-            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-        ) {
-            Column(modifier = Modifier.padding(24.dp)) {
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = MaterialTheme.colorScheme.surface,
-                ) {
-                    Text(
-                        text = if (isAura) "Aura 模式" else "本地模式",
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-                Text(
-                    text = "书架还在生长，\n但路已经铺好了。",
-                    modifier = Modifier.padding(top = 18.dp),
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
-                )
-                Text(
-                    text = if (isAura) {
-                        "目录、详情和章节由本地直连核心处理；账号同步、社区和服务器能力会交给 Aura 控制面。"
-                    } else {
-                        "目录、详情和章节已经可以从本地直连核心获取，账号与下载会继续补齐。"
-                    },
-                    modifier = Modifier.padding(top = 10.dp),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-
-        Text(
-            text = "这套模式能做什么",
-            modifier = Modifier.padding(top = 28.dp),
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
+                .weight(1f)
+                .padding(top = 14.dp),
         )
-        Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 12.dp),
-            shape = RoundedCornerShape(26.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surface,
-            ),
-        ) {
-            Column(modifier = Modifier.padding(14.dp)) {
-                val entries = listOf(
-                    "社区" to capabilities.community,
-                    "投票" to capabilities.polls,
-                    "小说" to capabilities.novels,
-                    "评论" to capabilities.comments,
-                    "收藏分组" to capabilities.favoriteFolders,
-                    "服务器下载" to capabilities.serverDownloads,
-                    "云端同步" to capabilities.sync,
-                )
-                entries.chunked(2).forEach { rowEntries ->
-                    Row(
-                        modifier = Modifier.padding(top = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        rowEntries.forEach { (label, supported) ->
-                            CapabilityPill(
-                                label = label,
-                                supported = supported,
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                        if (rowEntries.size == 1) {
-                            Spacer(modifier = Modifier.weight(1f))
-                        }
-                    }
-                }
-            }
-        }
-
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 18.dp, bottom = 12.dp),
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.secondaryContainer,
-        ) {
-            Text(
-                text = "接下来会把搜索、书架、阅读器和下载真正接到这套核心上。",
-                modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSecondaryContainer,
-            )
-        }
     }
 }
 
 @Composable
 private fun SettingsScreen(
     mode: ClientMode,
+    providers: ClientProviderBundle,
     onModeSelected: (ClientMode) -> Unit,
     onBack: () -> Unit,
 ) {
@@ -610,6 +532,10 @@ private fun SettingsScreen(
             subtitle = "直连上游，凭据只在本机",
             selected = mode == ClientMode.Local,
             onClick = { onModeSelected(ClientMode.Local) },
+        )
+        AccountSettingsSection(
+            providers = providers,
+            modifier = Modifier.padding(top = 28.dp),
         )
     }
 }

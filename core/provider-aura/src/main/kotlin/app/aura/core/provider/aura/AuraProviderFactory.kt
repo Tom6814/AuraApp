@@ -87,6 +87,10 @@ class AuraProviderFactory(
             notImplemented("Aura upstream account bind repair")
         }
 
+        override suspend fun unbind(source: ContentSource) {
+            notImplemented("Aura upstream account unbind")
+        }
+
         override suspend fun favorites(source: ContentSource, page: Int): PagedResult<ComicSummary> {
             notImplemented("server-proxied upstream favorites")
         }

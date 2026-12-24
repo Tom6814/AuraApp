@@ -5,6 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
@@ -17,6 +18,16 @@ import okhttp3.Request
 class JmUpstreamException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
 class JmBusinessException(message: String) : Exception(message)
+
+data class JmResponse(
+    val body: ByteArray,
+    val cookies: Map<String, String>,
+)
+
+data class JmLoginSession(
+    val cookies: Map<String, String>,
+    val user: JsonObject?,
+)
 
 class JmApiClient(
     private val apiBaseUrls: List<HttpUrl> = defaultApiBaseUrls(),
@@ -35,6 +46,26 @@ class JmApiClient(
         cookies: Map<String, String> = emptyMap(),
     ): ByteArray = request("POST", path, emptyList(), form, cookies)
 
+    suspend fun signIn(username: String, password: String): JmLoginSession {
+        val response = postWithMetadata(
+            "/login",
+            listOf("username" to username, "password" to password),
+        )
+        val root = Json.parseToJsonElement(response.body.decodeToString()).jsonObject
+        val cookies = response.cookies.toMutableMap()
+        root["s"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }?.let { cookies["AVS"] = it }
+        return JmLoginSession(
+            cookies = cookies.toMap(),
+            user = root,
+        )
+    }
+
+    private suspend fun postWithMetadata(
+        path: String,
+        form: List<Pair<String, String>>,
+        cookies: Map<String, String> = emptyMap(),
+    ): JmResponse = requestWithMetadata("POST", path, emptyList(), form, cookies)
+
     private suspend fun request(
         method: String,
         path: String,
@@ -42,6 +73,26 @@ class JmApiClient(
         form: List<Pair<String, String>>,
         cookies: Map<String, String>,
     ): ByteArray = withContext(Dispatchers.IO) {
+        var lastError: Exception = JmUpstreamException("all JM API domains failed")
+        for (baseUrl in apiBaseUrls) {
+            try {
+                return@withContext execute(baseUrl, method, path, query, form, cookies).body
+            } catch (error: JmBusinessException) {
+                throw error
+            } catch (error: Exception) {
+                lastError = JmUpstreamException("${baseUrl.host}: ${error.message}", error)
+            }
+        }
+        throw lastError
+    }
+
+    private suspend fun requestWithMetadata(
+        method: String,
+        path: String,
+        query: List<Pair<String, String>>,
+        form: List<Pair<String, String>>,
+        cookies: Map<String, String>,
+    ): JmResponse = withContext(Dispatchers.IO) {
         var lastError: Exception = JmUpstreamException("all JM API domains failed")
         for (baseUrl in apiBaseUrls) {
             try {
@@ -62,7 +113,7 @@ class JmApiClient(
         query: List<Pair<String, String>>,
         form: List<Pair<String, String>>,
         cookies: Map<String, String>,
-    ): ByteArray {
+    ): JmResponse {
         val epochSeconds = nowEpochSeconds()
         val urlBuilder = baseUrl.newBuilder().encodedPath(path)
         query.forEach { (name, value) -> urlBuilder.addQueryParameter(name, value) }
@@ -103,11 +154,19 @@ class JmApiClient(
                 val message = envelope["errorMsg"]?.jsonPrimitive?.content ?: "JM upstream error"
                 throw JmBusinessException(message)
             }
+            val responseCookies = response.headers.values("Set-Cookie").mapNotNull { header ->
+                val first = header.substringBefore(';')
+                val name = first.substringBefore('=', "")
+                val value = first.substringAfter('=', "")
+                if (name.isBlank()) null else name to value
+            }.toMap()
             val data = envelope["data"] ?: JsonNull
-            if (data is JsonPrimitive && data.isString) {
-                return JmCrypto.decryptData(data.content, epochSeconds)
+            val bytes = if (data is JsonPrimitive && data.isString) {
+                JmCrypto.decryptData(data.content, epochSeconds)
+            } else {
+                data.toString().toByteArray(Charsets.UTF_8)
             }
-            return data.toString().toByteArray(Charsets.UTF_8)
+            return JmResponse(bytes, responseCookies)
         }
     }
 

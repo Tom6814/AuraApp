@@ -111,6 +111,26 @@ class JmCatalogProviderTest {
         assertEquals(220_980L, chapter.pages[0].scrambleId)
     }
 
+
+    @Test
+    fun signInCapturesSetCookieAndAvs() = runBlocking {
+        server.enqueueJsonData(
+            """{"s":"avs-token","username":"测试用户"}""",
+            FIXED_EPOCH,
+            setCookie = "ipm5=session-cookie; Path=/; HttpOnly",
+        )
+        val client = testClient()
+
+        val session = client.signIn("user", "pass")
+
+        assertEquals("session-cookie", session.cookies["ipm5"])
+        assertEquals("avs-token", session.cookies["AVS"])
+        assertEquals("测试用户", session.user?.get("username")?.toString()?.trim('"'))
+        val request = server.takeRequest()
+        assertEquals("POST", request.method)
+        assertTrue(request.body.readUtf8().contains("username=user"))
+    }
+
     private fun testClient(): JmApiClient {
         return JmApiClient(
             apiBaseUrls = listOf(server.url("/")),
@@ -118,18 +138,20 @@ class JmCatalogProviderTest {
         )
     }
 
-    private fun MockWebServer.enqueueJsonData(plaintext: String, epochSeconds: Long) {
+    private fun MockWebServer.enqueueJsonData(plaintext: String, epochSeconds: Long, setCookie: String? = null) {
         val key = JmCrypto.md5Hex(epochSeconds.toString() + "185Hcomic3PAPP7R")
             .toByteArray(Charsets.US_ASCII)
         val cipher = Cipher.getInstance("AES/ECB/PKCS5Padding")
         cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"))
         val encrypted = Base64.getEncoder().encodeToString(cipher.doFinal(plaintext.toByteArray(Charsets.UTF_8)))
-        enqueue(
-            MockResponse()
-                .setResponseCode(200)
-                .setHeader("Content-Type", "application/json")
-                .setBody("""{"code":200,"data":"$encrypted"}"""),
-        )
+        val response = MockResponse()
+            .setResponseCode(200)
+            .setHeader("Content-Type", "application/json")
+            .setBody("""{"code":200,"data":"$encrypted"}""")
+        if (setCookie != null) {
+            response.setHeader("Set-Cookie", setCookie)
+        }
+        enqueue(response)
     }
 
     private companion object {

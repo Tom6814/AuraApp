@@ -26,6 +26,7 @@ interface NovelProvider {
 interface AccountProvider {
     suspend fun state(source: ContentSource): UpstreamAccountState
     suspend fun bind(source: ContentSource, credentials: Credentials): UpstreamAccountState
+    suspend fun unbind(source: ContentSource)
     suspend fun favorites(source: ContentSource, page: Int): PagedResult<ComicSummary>
     suspend fun setFavorite(source: ContentSource, id: String, favorite: Boolean)
     suspend fun checkin(source: ContentSource): CheckinResult

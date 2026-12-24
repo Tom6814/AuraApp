@@ -20,14 +20,24 @@ import app.aura.core.domain.ProviderCapabilities
 import app.aura.core.domain.ReaderSettings
 import app.aura.core.domain.ReadingHistory
 import app.aura.core.domain.UpstreamAccountState
+import app.aura.core.provider.local.bika.BikaApiClient
 import app.aura.core.provider.local.bika.BikaCatalogProvider
+import app.aura.core.provider.local.jm.JmApiClient
 import app.aura.core.provider.local.jm.JmCatalogProvider
 import app.aura.core.provider.local.jm.JmNovelProvider
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 class LocalProviderFactory(
-    private val jmCatalogProvider: JmCatalogProvider = JmCatalogProvider(),
-    private val bikaCatalogProvider: BikaCatalogProvider = BikaCatalogProvider(),
-    private val jmNovelProvider: JmNovelProvider = JmNovelProvider(),
+    private val credentialStore: LocalCredentialStore = InMemoryLocalCredentialStore(),
+    private val jmApiClient: JmApiClient = JmApiClient(),
+    private val jmCatalogProvider: JmCatalogProvider = JmCatalogProvider(jmApiClient),
+    private val bikaApiClient: BikaApiClient = BikaApiClient(),
+    private val bikaCatalogProvider: BikaCatalogProvider = BikaCatalogProvider(
+        apiClient = bikaApiClient,
+        tokenProvider = { credentialStore.token(ContentSource.Bika) },
+    ),
+    private val jmNovelProvider: JmNovelProvider = JmNovelProvider(jmApiClient),
 ) {
     fun create(): ClientProviderBundle {
         return object : ClientProviderBundle {
@@ -97,11 +107,40 @@ class LocalProviderFactory(
 
     private inner class LocalAccountProvider : AccountProvider {
         override suspend fun state(source: ContentSource): UpstreamAccountState {
-            notImplemented("local upstream account state")
+            val username = credentialStore.username(source)
+            val linked = !credentialStore.token(source).isNullOrBlank()
+            return UpstreamAccountState(
+                source = source,
+                state = if (linked) app.aura.core.domain.UpstreamLinkState.Linked else app.aura.core.domain.UpstreamLinkState.Unlinked,
+                maskedUsername = username?.let { name ->
+                    if (name.length <= 2) "${name.first()}*" else "${name.first()}***${name.last()}"
+                },
+                accountRequired = source == ContentSource.Bika,
+                canFavorite = linked,
+                canComment = linked,
+                canCheckin = linked,
+            )
         }
 
         override suspend fun bind(source: ContentSource, credentials: Credentials): UpstreamAccountState {
-            notImplemented("local direct upstream bind")
+            when (source) {
+                ContentSource.Bika -> {
+                    val token = bikaApiClient.signIn(credentials.username, credentials.password)
+                    credentialStore.saveSession(source, credentials.username, token)
+                }
+                ContentSource.Jm -> {
+                    val session = jmApiClient.signIn(credentials.username, credentials.password)
+                    val encodedCookies = buildJsonObject {
+                        session.cookies.forEach { (name, value) -> put(name, value) }
+                    }.toString()
+                    credentialStore.saveSession(source, credentials.username, encodedCookies)
+                }
+            }
+            return state(source)
+        }
+
+        override suspend fun unbind(source: ContentSource) {
+            credentialStore.clear(source)
         }
 
         override suspend fun favorites(source: ContentSource, page: Int): PagedResult<ComicSummary> {

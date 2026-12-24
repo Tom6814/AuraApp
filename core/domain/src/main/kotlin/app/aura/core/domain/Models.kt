@@ -37,6 +37,7 @@ data class ChapterPage(
     val index: Int,
     val imageUrl: String,
     val scrambleId: Long? = null,
+    val photoId: String? = null,
 )
 
 data class NovelSummary(
