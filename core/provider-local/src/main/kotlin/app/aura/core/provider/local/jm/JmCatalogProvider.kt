@@ -1,0 +1,206 @@
+package app.aura.core.provider.local.jm
+
+import app.aura.core.domain.ChapterDetail
+import app.aura.core.domain.ChapterPage
+import app.aura.core.domain.ChapterSummary
+import app.aura.core.domain.ComicDetail
+import app.aura.core.domain.ComicSummary
+import app.aura.core.domain.ContentSource
+import app.aura.core.domain.PagedResult
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.longOrNull
+
+class JmCatalogProvider(
+    private val apiClient: JmApiClient = JmApiClient(),
+) {
+    suspend fun search(query: String, page: Int): PagedResult<ComicSummary> {
+        val root = getJson(
+            "/search",
+            listOf(
+                "search_query" to query,
+                "o" to "mr",
+                "page" to page.toString(),
+            ),
+        )
+        val items = root.listContent().mapNotNull(::comicSummary)
+        return PagedResult(items = items, page = page, hasMore = items.isNotEmpty())
+    }
+
+    suspend fun comic(id: String): ComicDetail {
+        val root = getJson(
+            "/album",
+            listOf(
+                "comicName" to "",
+                "id" to id,
+            ),
+        )
+        val summary = comicSummary(root) ?: ComicSummary(
+            id = id,
+            source = ContentSource.Jm,
+            title = root.string("name"),
+            coverUrl = coverUrl(id),
+        )
+        val chapters = root.array("series").mapIndexedNotNull { index, element ->
+            val chapterId = element.string("id")
+            if (chapterId.isBlank()) {
+                return@mapIndexedNotNull null
+            }
+            val fallbackTitle = "第 ${element.int("sort") ?: (index + 1)} 话"
+            ChapterSummary(
+                id = chapterId,
+                title = element.string("name").ifBlank { fallbackTitle },
+                index = index,
+            )
+        }.ifEmpty {
+            listOf(ChapterSummary(id = id, title = "第 1 话", index = 0))
+        }
+        return ComicDetail(
+            summary = summary,
+            description = root.string("description").ifBlank { null },
+            chapters = chapters,
+        )
+    }
+
+    suspend fun chapter(id: String): ChapterDetail {
+        val root = getJson(
+            "/chapter",
+            listOf(
+                "comicName" to "",
+                "skip" to "",
+                "id" to id,
+            ),
+        )
+        val names = root.array("images")
+            .mapNotNull { element ->
+                element.asString()
+                    ?.substringAfterLast('/')
+                    ?.takeIf { it.isNotBlank() }
+            }
+        if (names.isEmpty()) {
+            throw JmUpstreamException("本章图片暂时取不到（上游可能临时故障）")
+        }
+
+        val scrambleId = root.long("scramble_id") ?: DEFAULT_SCRAMBLE_ID
+        val imageDomain = root.string("data_original_domain").ifBlank { DEFAULT_IMAGE_DOMAIN }
+        val comicId = root.string("series_id")
+            .takeIf { it.isNotBlank() && it != "0" }
+            ?: root.string("id").ifBlank { id }
+        val pages = names.mapIndexed { index, name ->
+            ChapterPage(
+                index = index,
+                imageUrl = imageUrl(id, name, imageDomain),
+                scrambleId = scrambleId,
+            )
+        }
+        return ChapterDetail(
+            id = id,
+            comicId = comicId,
+            title = root.string("name"),
+            pages = pages,
+        )
+    }
+
+    private suspend fun getJson(path: String, query: List<Pair<String, String>>): JsonObject {
+        val bytes = apiClient.get(path, query)
+        return Json.parseToJsonElement(bytes.decodeToString()).asObject()
+            ?: throw JmUpstreamException("unexpected JM response shape")
+    }
+
+    private fun comicSummary(element: JsonElement): ComicSummary? {
+        val obj = element.asObject() ?: return null
+        val id = obj.string("id").ifBlank { obj.string("album_id") }
+        if (id.isBlank()) {
+            return null
+        }
+        return ComicSummary(
+            id = id,
+            source = ContentSource.Jm,
+            title = obj.string("name").ifBlank { obj.string("title") },
+            coverUrl = obj.string("image").ifBlank { coverUrl(id) },
+            author = obj.author("author").ifBlank { null },
+            tags = obj.tags("tags"),
+        )
+    }
+
+    private fun coverUrl(id: String): String {
+        return "https://cdn-msp.jmapiproxy1.cc/media/albums/$id.jpg"
+    }
+
+    private fun imageUrl(photoId: String, imageName: String, domain: String): String {
+        if (imageName.startsWith("http://") || imageName.startsWith("https://")) {
+            return imageName
+        }
+        return "https://$domain/media/photos/$photoId/$imageName"
+    }
+
+    private fun JsonElement.listContent(): List<JsonElement> {
+        return array("content").ifEmpty { array("list") }
+    }
+
+    private fun JsonElement.array(name: String): List<JsonElement> {
+        val value = asObject()?.get(name) as? JsonArray ?: return emptyList()
+        return value.toList()
+    }
+
+    private fun JsonElement.string(name: String): String {
+        return (asObject()?.get(name) as? JsonPrimitive).asString().orEmpty()
+    }
+
+    private fun JsonElement.int(name: String): Int? {
+        return (asObject()?.get(name) as? JsonPrimitive)?.intOrNull
+    }
+
+    private fun JsonElement.long(name: String): Long? {
+        return (asObject()?.get(name) as? JsonPrimitive)?.longOrNull
+    }
+
+    private fun JsonElement.author(name: String): String {
+        return when (val value = asObject()?.get(name)) {
+            is JsonArray -> value.mapNotNull { it.asString() }
+                .filter { it.isNotBlank() }
+                .joinToString(", ")
+            is JsonPrimitive -> value.contentOrNull.orEmpty()
+            else -> ""
+        }
+    }
+
+    private fun JsonElement.tags(name: String): List<String> {
+        return when (val value = asObject()?.get(name)) {
+            is JsonArray -> value.mapNotNull { item ->
+                when (item) {
+                    is JsonPrimitive -> item.contentOrNull
+                    is JsonObject -> item["title"].asString()
+                        ?: item["name"].asString()
+                        ?: item["tag"].asString()
+                    else -> null
+                }?.trim()
+            }.filter { it.isNotEmpty() }.distinct()
+            is JsonPrimitive -> value.contentOrNull
+                ?.replace('，', ',')
+                ?.split(',')
+                ?.map { it.trim() }
+                ?.filter { it.isNotEmpty() }
+                ?.distinct()
+                .orEmpty()
+            else -> emptyList()
+        }
+    }
+
+    private fun JsonElement?.asObject(): JsonObject? = this as? JsonObject
+
+    private fun JsonElement?.asString(): String? {
+        val primitive = this as? JsonPrimitive ?: return null
+        return primitive.contentOrNull ?: primitive.content
+    }
+
+    companion object {
+        private const val DEFAULT_SCRAMBLE_ID = 220_980L
+        private const val DEFAULT_IMAGE_DOMAIN = "cdn-msp.jmapiproxy1.cc"
+    }
+}

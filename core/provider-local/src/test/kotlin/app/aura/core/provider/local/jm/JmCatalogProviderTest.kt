@@ -1,0 +1,138 @@
+package app.aura.core.provider.local.jm
+
+import java.util.Base64
+import javax.crypto.Cipher
+import javax.crypto.spec.SecretKeySpec
+import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+class JmCatalogProviderTest {
+    private lateinit var server: MockWebServer
+
+    @Before
+    fun setUp() {
+        server = MockWebServer()
+        server.start()
+    }
+
+    @After
+    fun tearDown() {
+        server.shutdown()
+    }
+
+    @Test
+    fun apiClientSendsJmHeadersAndDecryptsData() = runBlocking {
+        val plaintext = """{"ok":true}"""
+        server.enqueueJsonData(plaintext, FIXED_EPOCH)
+        val client = testClient()
+
+        val decoded = client.get("/search", listOf("search_query" to "测试", "page" to "1"))
+
+        assertEquals(plaintext, decoded.decodeToString())
+        val request = server.takeRequest()
+        assertEquals("GET", request.method)
+        assertTrue(request.path.orEmpty().startsWith("/search?"))
+        assertTrue(request.path.orEmpty().contains("page=1"))
+        assertEquals(JmCrypto.token(FIXED_EPOCH), request.getHeader("token"))
+        assertEquals(JmCrypto.tokenParam(FIXED_EPOCH), request.getHeader("tokenparam"))
+    }
+
+    @Test
+    fun parsesSearchComicAndChapter() = runBlocking {
+        server.enqueueJsonData(
+            """
+            {
+              "content": [
+                {
+                  "id": "123",
+                  "name": "测试漫画",
+                  "author": ["作者甲", "作者乙"],
+                  "tags": [{"title": "纯爱"}, "剧情"],
+                  "category": {"title": "短篇"}
+                }
+              ]
+            }
+            """.trimIndent(),
+            FIXED_EPOCH,
+        )
+        server.enqueueJsonData(
+            """
+            {
+              "id": "123",
+              "name": "测试漫画",
+              "description": "简介",
+              "author": ["作者甲"],
+              "series": [
+                {"id": "456", "name": "第一话", "sort": 1},
+                {"id": "457", "sort": 2}
+              ]
+            }
+            """.trimIndent(),
+            FIXED_EPOCH,
+        )
+        server.enqueueJsonData(
+            """
+            {
+              "id": "456",
+              "series_id": "123",
+              "name": "第一话",
+              "scramble_id": "220980",
+              "data_original_domain": "img.example.com",
+              "images": ["00001.webp", "00002.webp"]
+            }
+            """.trimIndent(),
+            FIXED_EPOCH,
+        )
+        val provider = JmCatalogProvider(testClient())
+
+        val search = provider.search("测试", 1)
+        assertEquals(1, search.items.size)
+        assertEquals("123", search.items[0].id)
+        assertEquals("测试漫画", search.items[0].title)
+        assertEquals("作者甲, 作者乙", search.items[0].author)
+        assertEquals(listOf("纯爱", "剧情"), search.items[0].tags)
+
+        val comic = provider.comic("123")
+        assertEquals("简介", comic.description)
+        assertEquals(2, comic.chapters.size)
+        assertEquals("456", comic.chapters[0].id)
+        assertEquals("第 2 话", comic.chapters[1].title)
+
+        val chapter = provider.chapter("456")
+        assertEquals("123", chapter.comicId)
+        assertEquals(2, chapter.pages.size)
+        assertEquals("https://img.example.com/media/photos/456/00001.webp", chapter.pages[0].imageUrl)
+        assertEquals(220_980L, chapter.pages[0].scrambleId)
+    }
+
+    private fun testClient(): JmApiClient {
+        return JmApiClient(
+            apiBaseUrls = listOf(server.url("/")),
+            nowEpochSeconds = { FIXED_EPOCH },
+        )
+    }
+
+    private fun MockWebServer.enqueueJsonData(plaintext: String, epochSeconds: Long) {
+        val key = JmCrypto.md5Hex(epochSeconds.toString() + "185Hcomic3PAPP7R")
+            .toByteArray(Charsets.US_ASCII)
+        val cipher = Cipher.getInstance("AES/ECB/PKCS5Padding")
+        cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"))
+        val encrypted = Base64.getEncoder().encodeToString(cipher.doFinal(plaintext.toByteArray(Charsets.UTF_8)))
+        enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "application/json")
+                .setBody("""{"code":200,"data":"$encrypted"}"""),
+        )
+    }
+
+    private companion object {
+        const val FIXED_EPOCH = 1_800_000_000L
+    }
+}

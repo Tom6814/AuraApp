@@ -212,7 +212,7 @@ private fun HomeScreen(
             fontWeight = FontWeight.Bold,
         )
         Text(
-            text = "项目骨架已建立。混合 Provider 架构与 Rust 反置乱核心已落地；网络协议、数据库和下载流水线尚未接入。",
+            text = "混合 Provider 架构、JM 搜索/详情/章节直连协议和 Rust 反置乱核心已落地；哔咔协议、数据库和下载流水线尚未接入。",
             modifier = Modifier.padding(top = 8.dp),
             style = MaterialTheme.typography.bodyMedium,
         )
