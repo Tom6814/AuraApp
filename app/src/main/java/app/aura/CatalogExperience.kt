@@ -1703,7 +1703,11 @@ private fun ComicReaderScreen(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
             ) {
-                items(pages, key = { it.index }) { page ->
+                items(
+                    count = pages.size,
+                    key = { position -> "${pages[position].photoId.orEmpty()}:${pages[position].index}:$position" },
+                ) { position ->
+                    val page = pages[position]
                     ReaderPageImage(
                         imageLoader = imageLoader,
                         url = page.imageUrl,
