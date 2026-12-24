@@ -117,9 +117,15 @@ WASM 是“插件不只是 JS”的主要答案。它允许插件作者使用多
   "hostApi": "2026.1",
   "publisher": "Aura 示例",
   "permissions": ["UiContribute"],
-  "theme": { "primary": "#6E579C" }
+  "theme": {
+    "primary": "#6E579C",
+    "light": { "background": "#F5F1FA", "surface": "#FFFDFE" },
+    "dark": { "background": "#16121D", "surface": "#1F1A29" }
+  }
 }
 ```
+
+`theme.primary` 是必选主色种子，宿主会从它生成完整浅色/深色配色；`theme.light` / `theme.dark` 可选，用来按角色覆盖生成结果，允许的键：`primary`、`onPrimary`、`primaryContainer`、`onPrimaryContainer`、`secondary`、`secondaryContainer`、`tertiary`、`tertiaryContainer`、`background`、`surface`、`surfaceVariant`、`outline`。覆盖值与启用时的主色绑定：用户在设置里手动改成别的颜色后，覆盖自动失效，避免残留。
 
 约束：
 

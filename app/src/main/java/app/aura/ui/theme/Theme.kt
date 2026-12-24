@@ -81,6 +81,8 @@ fun AuraAppTheme(
     themeMode: AuraThemeMode = AuraThemeMode.System,
     dynamicColor: Boolean = false,
     customPrimaryColor: Long = 0xFF8F5541,
+    customLightOverrides: Map<String, Long> = emptyMap(),
+    customDarkOverrides: Map<String, Long> = emptyMap(),
     content: @Composable () -> Unit,
 ) {
     val systemDark = isSystemInDarkTheme()
@@ -100,7 +102,7 @@ fun AuraAppTheme(
     val colorScheme = if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         baseScheme
     } else {
-        applyPreset(baseScheme, preset, darkTheme, customPrimaryColor)
+        applyPreset(baseScheme, preset, darkTheme, customPrimaryColor, customLightOverrides, customDarkOverrides)
     }
 
     MaterialTheme(
@@ -114,6 +116,8 @@ private fun applyPreset(
     preset: AuraThemePreset,
     darkTheme: Boolean,
     customPrimaryColor: Long,
+    customLightOverrides: Map<String, Long>,
+    customDarkOverrides: Map<String, Long>,
 ): androidx.compose.material3.ColorScheme {
     return when (preset) {
         AuraThemePreset.Paper -> base
@@ -232,6 +236,7 @@ private fun applyPreset(
             )
         }
         AuraThemePreset.Custom -> customScheme(base, Color(customPrimaryColor), darkTheme)
+            .withOverrides(if (darkTheme) customDarkOverrides else customLightOverrides)
     }
 }
 
@@ -279,6 +284,31 @@ private fun customScheme(
             outlineVariant = blend(seed, Color.White, 0.34f),
         )
     }
+}
+
+private fun androidx.compose.material3.ColorScheme.withOverrides(
+    overrides: Map<String, Long>,
+): androidx.compose.material3.ColorScheme {
+    if (overrides.isEmpty()) {
+        return this
+    }
+    fun color(role: String, fallback: Color): Color {
+        return overrides[role]?.let(::Color) ?: fallback
+    }
+    return copy(
+        primary = color("primary", primary),
+        onPrimary = color("onPrimary", onPrimary),
+        primaryContainer = color("primaryContainer", primaryContainer),
+        onPrimaryContainer = color("onPrimaryContainer", onPrimaryContainer),
+        secondary = color("secondary", secondary),
+        secondaryContainer = color("secondaryContainer", secondaryContainer),
+        tertiary = color("tertiary", tertiary),
+        tertiaryContainer = color("tertiaryContainer", tertiaryContainer),
+        background = color("background", background),
+        surface = color("surface", surface),
+        surfaceVariant = color("surfaceVariant", surfaceVariant),
+        outline = color("outline", outline),
+    )
 }
 
 private fun blend(color: Color, toward: Color, colorFraction: Float): Color {

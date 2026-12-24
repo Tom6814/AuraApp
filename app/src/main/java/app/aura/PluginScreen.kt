@@ -214,7 +214,7 @@ private fun PluginListScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    text = "皮肤包格式：format=aura.theme/v1、type=Theme、runtime=Declarative、theme.primary=#RRGGBB。",
+                    text = "皮肤包格式：format=aura.theme/v1、type=Theme、runtime=Declarative、theme.primary=#RRGGBB；可选 theme.light/theme.dark 覆盖具体颜色。",
                     modifier = Modifier.padding(top = 8.dp),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

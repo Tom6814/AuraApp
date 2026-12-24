@@ -95,11 +95,32 @@ class MainActivity : ComponentActivity() {
             var themeMode by remember { mutableStateOf(storedThemeMode) }
             var dynamicColor by remember { mutableStateOf(storedDynamicColor) }
             var customPrimaryColor by remember { mutableStateOf(storedCustomPrimaryColor) }
+            var themeTick by remember { mutableStateOf(0) }
+            val storedOverridesFor = remember(themeTick) {
+                preferences.getLong("theme_custom_overrides_for", 0L)
+            }
+            val overrideActive = storedOverridesFor == customPrimaryColor
+            val customLightOverrides = remember(themeTick, overrideActive) {
+                if (overrideActive) {
+                    AndroidPluginHost.decodeThemeOverrides(preferences.getString("theme_custom_light", null))
+                } else {
+                    emptyMap()
+                }
+            }
+            val customDarkOverrides = remember(themeTick, overrideActive) {
+                if (overrideActive) {
+                    AndroidPluginHost.decodeThemeOverrides(preferences.getString("theme_custom_dark", null))
+                } else {
+                    emptyMap()
+                }
+            }
             AuraAppTheme(
                 preset = themePreset,
                 themeMode = themeMode,
                 dynamicColor = dynamicColor,
                 customPrimaryColor = customPrimaryColor,
+                customLightOverrides = customLightOverrides,
+                customDarkOverrides = customDarkOverrides,
             ) {
                 AuraRoot(
                     initialAgeConfirmed = ageConfirmed,
@@ -120,6 +141,7 @@ class MainActivity : ComponentActivity() {
                     customPrimaryColor = customPrimaryColor,
                     onThemePresetChanged = { preset ->
                         themePreset = preset
+                        themeTick++
                         preferences.edit().putString("theme_preset", preset.name).apply()
                     },
                     onThemeModeChanged = { mode ->
@@ -132,6 +154,7 @@ class MainActivity : ComponentActivity() {
                     },
                     onCustomPrimaryColorChanged = { color ->
                         customPrimaryColor = color
+                        themeTick++
                         preferences.edit().putLong("theme_custom_primary", color).apply()
                     },
                 )

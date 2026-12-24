@@ -51,6 +51,9 @@ class AndroidPluginHost(
         preferences.edit()
             .putString("theme_preset", AuraThemePreset.Custom.name)
             .putLong("theme_custom_primary", color)
+            .putString("theme_custom_light", encodeOverrides(plugin.lightOverrides))
+            .putString("theme_custom_dark", encodeOverrides(plugin.darkOverrides))
+            .putLong("theme_custom_overrides_for", color)
             .apply()
     }
 
@@ -132,6 +135,8 @@ class AndroidPluginHost(
         if ((permissions - setOf(PluginPermission.UiContribute)).isNotEmpty()) {
             throw IllegalArgumentException("皮肤插件只能声明 UiContribute 权限")
         }
+        val lightOverrides = parseOverrides(theme["light"] as? JsonObject)
+        val darkOverrides = parseOverrides(theme["dark"] as? JsonObject)
         return ThemePluginPackage(
             manifest = PluginManifest(
                 id = id,
@@ -147,8 +152,38 @@ class AndroidPluginHost(
                 metadata = mapOf("primaryColor" to primaryColor.toString()),
             ),
             primaryColor = primaryColor,
+            lightOverrides = lightOverrides,
+            darkOverrides = darkOverrides,
         )
     }
+
+    private fun parseOverrides(obj: JsonObject?): Map<String, Long> {
+        if (obj == null) {
+            return emptyMap()
+        }
+        if (obj.size > 16) {
+            throw IllegalArgumentException("主题覆盖颜色过多")
+        }
+        return obj.entries.mapNotNull { (role, element) ->
+            if (role !in THEME_ROLES) {
+                return@mapNotNull null
+            }
+            val raw = (element as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null
+            val color = parseColor(raw)
+                ?: throw IllegalArgumentException("theme 覆盖颜色 $role 必须是 #RRGGBB")
+            role to color
+        }.toMap()
+    }
+
+    private fun encodeOverrides(overrides: Map<String, Long>): String {
+        val obj = JsonObject(
+            overrides.mapValues { (_, color) ->
+                JsonPrimitive("%06X".format(color and 0xFFFFFF))
+            },
+        )
+        return obj.toString()
+    }
+
 
     private fun extractManifestText(packageBytes: ByteArray): String? {
         val directText = runCatching { packageBytes.decodeToString() }.getOrNull()
@@ -238,6 +273,8 @@ class AndroidPluginHost(
     private data class ThemePluginPackage(
         val manifest: PluginManifest,
         val primaryColor: Long,
+        val lightOverrides: Map<String, Long> = emptyMap(),
+        val darkOverrides: Map<String, Long> = emptyMap(),
     )
 
     companion object {
@@ -247,6 +284,39 @@ class AndroidPluginHost(
         private const val MAX_PACKAGE_BYTES = 512 * 1024
         private const val MAX_MANIFEST_BYTES = 128 * 1024
         private val PLUGIN_ID_REGEX = Regex("[a-z0-9][a-z0-9._-]{2,80}")
+        private val THEME_ROLES = setOf(
+            "primary",
+            "onPrimary",
+            "primaryContainer",
+            "onPrimaryContainer",
+            "secondary",
+            "secondaryContainer",
+            "tertiary",
+            "tertiaryContainer",
+            "background",
+            "surface",
+            "surfaceVariant",
+            "outline",
+        )
+
+        fun decodeThemeOverrides(text: String?): Map<String, Long> {
+            if (text.isNullOrBlank()) {
+                return emptyMap()
+            }
+            return runCatching {
+                Json.parseToJsonElement(text).jsonObject.entries.mapNotNull { (role, element) ->
+                    if (role !in THEME_ROLES) {
+                        return@mapNotNull null
+                    }
+                    val raw = (element as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null
+                    val hex = raw.removePrefix("#")
+                    if (!Regex("[0-9A-Fa-f]{6}").matches(hex)) {
+                        return@mapNotNull null
+                    }
+                    role to (0xFF000000L or hex.toLong(16))
+                }.toMap()
+            }.getOrDefault(emptyMap())
+        }
 
         fun watermarkManifest(): PluginManifest {
             return PluginManifest(
