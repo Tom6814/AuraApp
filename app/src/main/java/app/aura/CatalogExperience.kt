@@ -49,6 +49,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -61,6 +62,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
@@ -121,6 +124,7 @@ sealed interface CatalogOpenRequest {
 
 private sealed interface CatalogDestination {
     data object Browse : CatalogDestination
+    data object Search : CatalogDestination
     data class Detail(val comic: ComicSummary) : CatalogDestination
     data class NovelDetail(val novel: NovelSummary) : CatalogDestination
     data class Reader(val comic: ComicSummary, val chapter: ChapterSummary, val initialPageIndex: Int = 0) : CatalogDestination
@@ -142,53 +146,67 @@ fun CatalogExperience(
 ) {
     val context = LocalContext.current
     val imageLoader = remember { auraImageLoader(context) }
-    var destination by remember { mutableStateOf<CatalogDestination>(CatalogDestination.Browse) }
+    val stack = remember { mutableStateListOf<CatalogDestination>(CatalogDestination.Browse) }
     val browseState = remember { CatalogBrowseState() }
+
+    fun navigate(target: CatalogDestination) {
+        stack.add(target)
+    }
+
+    fun navigateBack() {
+        if (stack.size > 1) {
+            stack.removeAt(stack.lastIndex)
+        }
+    }
 
     LaunchedEffect(openRequest) {
         val request = openRequest ?: return@LaunchedEffect
-        destination = when (request) {
-            is CatalogOpenRequest.Detail -> CatalogDestination.Detail(request.comic)
-            is CatalogOpenRequest.Resume -> CatalogDestination.Reader(request.comic, request.chapter, request.initialPageIndex)
+        when (request) {
+            is CatalogOpenRequest.Detail -> navigate(CatalogDestination.Detail(request.comic))
+            is CatalogOpenRequest.Resume -> navigate(
+                CatalogDestination.Reader(request.comic, request.chapter, request.initialPageIndex),
+            )
         }
         onOpenRequestHandled()
     }
 
-    LaunchedEffect(destination) {
+    val current = stack.last()
+    LaunchedEffect(current) {
         onReaderActiveChanged(
-            destination is CatalogDestination.Reader || destination is CatalogDestination.NovelReader,
+            current is CatalogDestination.Reader || current is CatalogDestination.NovelReader,
         )
     }
 
-    if (destination != CatalogDestination.Browse) {
-        BackHandler {
-            destination = when (val current = destination) {
-                is CatalogDestination.Reader -> CatalogDestination.Detail(current.comic)
-                is CatalogDestination.NovelReader -> CatalogDestination.NovelDetail(current.novel)
-                is CatalogDestination.Detail -> CatalogDestination.Browse
-                is CatalogDestination.NovelDetail -> CatalogDestination.Browse
-                CatalogDestination.Browse -> CatalogDestination.Browse
-            }
-        }
+    BackHandler(enabled = stack.size > 1) {
+        navigateBack()
     }
 
-    when (val current = destination) {
+    when (current) {
         CatalogDestination.Browse -> CatalogBrowseScreen(
             providers = providers,
             imageLoader = imageLoader,
             state = browseState,
             modifier = modifier,
-            onOpenComic = { destination = CatalogDestination.Detail(it) },
-            onOpenNovel = { destination = CatalogDestination.NovelDetail(it) },
+            onOpenSearch = { navigate(CatalogDestination.Search) },
+            onOpenComic = { navigate(CatalogDestination.Detail(it)) },
+        )
+        CatalogDestination.Search -> CatalogSearchScreen(
+            providers = providers,
+            imageLoader = imageLoader,
+            state = browseState,
+            modifier = modifier,
+            onBack = { navigateBack() },
+            onOpenComic = { navigate(CatalogDestination.Detail(it)) },
+            onOpenNovel = { navigate(CatalogDestination.NovelDetail(it)) },
         )
         is CatalogDestination.NovelDetail -> NovelDetailScreen(
             providers = providers,
             imageLoader = imageLoader,
             novel = current.novel,
             modifier = modifier,
-            onBack = { destination = CatalogDestination.Browse },
+            onBack = { navigateBack() },
             onOpenChapter = { chapter, chapters ->
-                destination = CatalogDestination.NovelReader(current.novel, chapter, chapters)
+                navigate(CatalogDestination.NovelReader(current.novel, chapter, chapters))
             },
         )
         is CatalogDestination.Detail -> ComicDetailScreen(
@@ -196,9 +214,9 @@ fun CatalogExperience(
             imageLoader = imageLoader,
             comic = current.comic,
             modifier = modifier,
-            onBack = { destination = CatalogDestination.Browse },
+            onBack = { navigateBack() },
             onOpenChapter = { chapter ->
-                destination = CatalogDestination.Reader(current.comic, chapter)
+                navigate(CatalogDestination.Reader(current.comic, chapter))
             },
         )
         is CatalogDestination.NovelReader -> NovelReaderScreen(
@@ -207,7 +225,7 @@ fun CatalogExperience(
             initialChapter = current.chapter,
             chapters = current.chapters,
             modifier = modifier,
-            onBack = { destination = CatalogDestination.NovelDetail(current.novel) },
+            onBack = { navigateBack() },
         )
         is CatalogDestination.Reader -> ComicReaderScreen(
             providers = providers,
@@ -217,7 +235,7 @@ fun CatalogExperience(
             initialPageIndex = current.initialPageIndex,
             watermarkRemovalEnabled = watermarkRemovalEnabled,
             modifier = modifier,
-            onBack = { destination = CatalogDestination.Detail(current.comic) },
+            onBack = { navigateBack() },
         )
     }
 }
@@ -228,16 +246,10 @@ private fun CatalogBrowseScreen(
     imageLoader: coil.ImageLoader,
     state: CatalogBrowseState,
     modifier: Modifier,
+    onOpenSearch: () -> Unit,
     onOpenComic: (ComicSummary) -> Unit,
-    onOpenNovel: (NovelSummary) -> Unit,
 ) {
     LaunchedEffect(state.source) {
-        state.results = emptyList()
-        state.novelResults = emptyList()
-        state.searched = false
-        state.error = null
-        state.page = 1
-        state.hasMore = false
         state.homeLoading = true
         state.homeError = null
         try {
@@ -250,8 +262,124 @@ private fun CatalogBrowseScreen(
         }
     }
 
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(2),
+        modifier = modifier.fillMaxSize(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        contentPadding = PaddingValues(bottom = 18.dp),
+    ) {
+        item(span = { GridItemSpan(maxLineSpan) }, key = "search-entry") {
+            Surface(
+                onClick = onOpenSearch,
+                shape = RoundedCornerShape(22.dp),
+                color = MaterialTheme.colorScheme.surface,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "搜索漫画、小说、作者或标签",
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = "搜索",
+                        color = MaterialTheme.colorScheme.primary,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+        }
+        item(span = { GridItemSpan(maxLineSpan) }, key = "home-source") {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SourceChoice(
+                    title = "JM",
+                    selected = state.source == ContentSource.Jm,
+                    modifier = Modifier.weight(1f),
+                    onClick = { state.source = ContentSource.Jm },
+                )
+                SourceChoice(
+                    title = "哔咔",
+                    selected = state.source == ContentSource.Bika,
+                    modifier = Modifier.weight(1f),
+                    onClick = { state.source = ContentSource.Bika },
+                )
+                SourceChoice(
+                    title = "拷贝",
+                    selected = state.source == ContentSource.Copy,
+                    modifier = Modifier.weight(1f),
+                    onClick = { state.source = ContentSource.Copy },
+                )
+            }
+        }
+
+        when {
+            state.homeLoading -> {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    LoadingBlock(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(420.dp),
+                    )
+                }
+            }
+            state.homeSections.isNotEmpty() -> {
+                state.homeSections.forEach { section ->
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "home-title-${section.id}") {
+                        Text(
+                            text = section.title,
+                            modifier = Modifier.padding(top = 8.dp),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "home-row-${section.id}") {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            items(section.comics, key = { "${section.id}:${it.source}:${it.id}" }) { comic ->
+                                Box(modifier = Modifier.width(142.dp)) {
+                                    ComicResultCard(
+                                        comic = comic,
+                                        imageLoader = imageLoader,
+                                        onClick = { onOpenComic(comic) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            else -> {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    EmptyBlock(
+                        title = "首页暂时没有内容",
+                        body = state.homeError ?: "这个数据源暂时取不到推荐；可以点上方搜索，或切换数据源。",
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(420.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CatalogSearchScreen(
+    providers: ClientProviderBundle,
+    imageLoader: coil.ImageLoader,
+    state: CatalogBrowseState,
+    modifier: Modifier,
+    onBack: () -> Unit,
+    onOpenComic: (ComicSummary) -> Unit,
+    onOpenNovel: (NovelSummary) -> Unit,
+) {
     val scope = rememberCoroutineScope()
     var searchJob by remember { mutableStateOf<Job?>(null) }
+    val focusRequester = remember { FocusRequester() }
 
     fun search(loadMore: Boolean = false) {
         if (state.query.isBlank()) {
@@ -302,6 +430,16 @@ private fun CatalogBrowseScreen(
         }
     }
 
+    LaunchedEffect(state.source) {
+        if (state.searched && state.query.isNotBlank()) {
+            search()
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        focusRequester.requestFocus()
+    }
+
     LazyVerticalGrid(
         columns = GridCells.Fixed(2),
         modifier = modifier.fillMaxSize(),
@@ -309,62 +447,54 @@ private fun CatalogBrowseScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp),
         contentPadding = PaddingValues(bottom = 18.dp),
     ) {
-        item(span = { GridItemSpan(maxLineSpan) }) {
-            Card(
-                shape = RoundedCornerShape(26.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            ) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    OutlinedTextField(
-                        value = state.query,
-                        onValueChange = { state.query = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        shape = RoundedCornerShape(20.dp),
-                        label = { Text("搜索漫画、作者或标签") },
-                    )
-                    Row(
-                        modifier = Modifier.padding(top = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        SourceChoice(
-                            title = "JM",
-                            selected = state.source == ContentSource.Jm,
-                            modifier = Modifier.weight(1f),
-                            onClick = { state.source = ContentSource.Jm },
-                        )
-                        SourceChoice(
-                            title = "哔咔",
-                            selected = state.source == ContentSource.Bika,
-                            modifier = Modifier.weight(1f),
-                            onClick = { state.source = ContentSource.Bika },
-                        )
-                        SourceChoice(
-                            title = "拷贝",
-                            selected = state.source == ContentSource.Copy,
-                            modifier = Modifier.weight(1f),
-                            onClick = { state.source = ContentSource.Copy },
-                        )
-                    }
-                    Button(
-                        onClick = { search() },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 10.dp),
-                        shape = RoundedCornerShape(16.dp),
-                    ) {
-                        Text("搜索")
-                    }
-                    Row(
-                        modifier = Modifier.padding(top = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        listOf("全彩", "汉化", "同人").forEach { suggestion ->
-                            SmallActionPill(text = suggestion) {
-                                state.query = suggestion
-                                search()
-                            }
-                        }
+        item(span = { GridItemSpan(maxLineSpan) }, key = "search-head") {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = onBack) {
+                    Text("返回")
+                }
+                OutlinedTextField(
+                    value = state.query,
+                    onValueChange = { state.query = it },
+                    modifier = Modifier
+                        .weight(1f)
+                        .focusRequester(focusRequester),
+                    singleLine = true,
+                    shape = RoundedCornerShape(18.dp),
+                    placeholder = { Text("搜索漫画、小说、作者或标签") },
+                )
+                TextButton(onClick = { search() }) {
+                    Text("搜索", fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+        item(span = { GridItemSpan(maxLineSpan) }, key = "search-source") {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SourceChoice(
+                    title = "JM",
+                    selected = state.source == ContentSource.Jm,
+                    modifier = Modifier.weight(1f),
+                    onClick = { state.source = ContentSource.Jm },
+                )
+                SourceChoice(
+                    title = "哔咔",
+                    selected = state.source == ContentSource.Bika,
+                    modifier = Modifier.weight(1f),
+                    onClick = { state.source = ContentSource.Bika },
+                )
+                SourceChoice(
+                    title = "拷贝",
+                    selected = state.source == ContentSource.Copy,
+                    modifier = Modifier.weight(1f),
+                    onClick = { state.source = ContentSource.Copy },
+                )
+            }
+        }
+        item(span = { GridItemSpan(maxLineSpan) }, key = "search-suggestions") {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("全彩", "汉化", "同人").forEach { suggestion ->
+                    SmallActionPill(text = suggestion) {
+                        state.query = suggestion
+                        search()
                     }
                 }
             }
@@ -452,45 +582,11 @@ private fun CatalogBrowseScreen(
                     )
                 }
             }
-            state.homeLoading -> {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    LoadingBlock(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(420.dp),
-                    )
-                }
-            }
-            state.homeSections.isNotEmpty() -> {
-                state.homeSections.forEach { section ->
-                    item(span = { GridItemSpan(maxLineSpan) }, key = "home-title-${section.id}") {
-                        Text(
-                            text = section.title,
-                            modifier = Modifier.padding(top = 8.dp),
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
-                    item(span = { GridItemSpan(maxLineSpan) }, key = "home-row-${section.id}") {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            items(section.comics, key = { "${section.id}:${it.source}:${it.id}" }) { comic ->
-                                Box(modifier = Modifier.width(142.dp)) {
-                                    ComicResultCard(
-                                        comic = comic,
-                                        imageLoader = imageLoader,
-                                        onClick = { onOpenComic(comic) },
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
             else -> {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     EmptyBlock(
-                        title = "首页暂时没有内容",
-                        body = state.homeError ?: "这个数据源暂时取不到推荐；可以直接搜索，或切换数据源。",
+                        title = "输入关键词开始搜索",
+                        body = "可以搜作品名、作者或标签；JM 源会同时搜索小说。",
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(420.dp),

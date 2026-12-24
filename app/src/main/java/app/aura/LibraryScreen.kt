@@ -51,8 +51,7 @@ fun LibraryScreen(
     val imageLoader = remember { auraImageLoader(context) }
     var history by remember { mutableStateOf<List<ReadingHistory>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    var showFavorites by remember { mutableStateOf(false) }
-    var favoriteSource by remember { mutableStateOf(app.aura.core.domain.ContentSource.Jm) }
+    var shelfTab by remember { mutableStateOf("recent") }
     var favorites by remember { mutableStateOf<List<ComicSummary>?>(null) }
     var favoritesError by remember { mutableStateOf<String?>(null) }
 
@@ -66,14 +65,18 @@ fun LibraryScreen(
         }
     }
 
-    LaunchedEffect(providers, showFavorites, favoriteSource) {
-        if (!showFavorites) {
-            return@LaunchedEffect
-        }
+    val favoriteSource = when (shelfTab) {
+        "jm" -> app.aura.core.domain.ContentSource.Jm
+        "bika" -> app.aura.core.domain.ContentSource.Bika
+        "copy" -> app.aura.core.domain.ContentSource.Copy
+        else -> null
+    }
+    LaunchedEffect(providers, shelfTab) {
+        val source = favoriteSource ?: return@LaunchedEffect
         favorites = null
         favoritesError = null
         try {
-            favorites = providers.account.favorites(favoriteSource, 1).items
+            favorites = providers.account.favorites(source, 1).items
         } catch (exception: Exception) {
             favorites = emptyList()
             favoritesError = exception.message ?: "收藏暂时读取失败"
@@ -87,31 +90,18 @@ fun LibraryScreen(
             fontWeight = FontWeight.Bold,
         )
         Text(
-            text = if (showFavorites) "登录上游账号后，可以把云收藏同步到这里。" else "最近阅读会保存在这里，点一下继续看。",
+            text = if (favoriteSource == null) "最近阅读会保存在这里，点一下继续看。" else "这里显示对应源的云收藏；在详情页可以收藏或取消。",
             modifier = Modifier.padding(top = 5.dp, bottom = 14.dp),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            LibraryModePill("最近阅读", !showFavorites) { showFavorites = false }
-            LibraryModePill("上游收藏", showFavorites) { showFavorites = true }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LibraryModePill("最近", shelfTab == "recent") { shelfTab = "recent" }
+            LibraryModePill("JM", shelfTab == "jm") { shelfTab = "jm" }
+            LibraryModePill("哔咔", shelfTab == "bika") { shelfTab = "bika" }
+            LibraryModePill("拷贝", shelfTab == "copy") { shelfTab = "copy" }
         }
-        if (showFavorites) {
-            Row(
-                modifier = Modifier.padding(top = 12.dp, bottom = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                app.aura.core.domain.ContentSource.entries.forEach { source ->
-                    LibraryModePill(
-                        text = when (source) {
-                            app.aura.core.domain.ContentSource.Jm -> "JM"
-                            app.aura.core.domain.ContentSource.Bika -> "哔咔"
-                            app.aura.core.domain.ContentSource.Copy -> "拷贝"
-                        },
-                        selected = favoriteSource == source,
-                    ) { favoriteSource = source }
-                }
-            }
+        if (favoriteSource != null) {
             when {
                 favorites == null -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()

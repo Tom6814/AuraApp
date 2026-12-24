@@ -1060,6 +1060,58 @@ private fun SettingsScreen(
             providers = providers,
             modifier = Modifier.padding(top = 28.dp),
         )
+        CrashReportSection(modifier = Modifier.padding(top = 28.dp))
+    }
+}
+
+@Composable
+private fun CrashReportSection(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    var crashText by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        crashText = runCatching {
+            context.filesDir.resolve("last_crash.txt").takeIf { it.exists() }?.readText()
+        }.getOrNull()
+    }
+    if (crashText == null) {
+        return
+    }
+    Column(modifier = modifier) {
+        Text(
+            text = "崩溃报告",
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+        )
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 12.dp),
+            shape = RoundedCornerShape(22.dp),
+            color = MaterialTheme.colorScheme.surface,
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text(
+                    text = "上次退出前捕获到一次异常。把这段文字发给开发者可以帮助定位问题。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = crashText.orEmpty().take(1200),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 10.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Row(modifier = Modifier.padding(top = 10.dp)) {
+                    TextButton(onClick = {
+                        runCatching { context.filesDir.resolve("last_crash.txt").delete() }
+                        crashText = null
+                    }) {
+                        Text("清除")
+                    }
+                }
+            }
+        }
     }
 }
 
