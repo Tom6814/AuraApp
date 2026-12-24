@@ -53,14 +53,18 @@ class CopyApiClient(
         token: String?,
     ): JsonObject = withContext(Dispatchers.IO) {
         var lastError: Exception = CopyUpstreamException("all Copy API domains failed")
+        var businessError: Exception? = null
         for (baseUrl in baseUrls) {
             try {
                 return@withContext execute(baseUrl, method, path, query, form, token, appFallback = false)
             } catch (error: Exception) {
+                if (businessError == null && error is CopyUpstreamException) {
+                    businessError = error
+                }
                 lastError = CopyUpstreamException("${baseUrl.host}: ${error.message}", error)
             }
         }
-        throw lastError
+        throw businessError ?: lastError
     }
 
     private fun execute(

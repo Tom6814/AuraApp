@@ -143,6 +143,7 @@ fun CatalogExperience(
     openRequest: CatalogOpenRequest? = null,
     onOpenRequestHandled: () -> Unit = {},
     onReaderActiveChanged: (Boolean) -> Unit = {},
+    onBrowseRootBack: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val imageLoader = remember { auraImageLoader(context) }
@@ -163,9 +164,12 @@ fun CatalogExperience(
         val request = openRequest ?: return@LaunchedEffect
         when (request) {
             is CatalogOpenRequest.Detail -> navigate(CatalogDestination.Detail(request.comic))
-            is CatalogOpenRequest.Resume -> navigate(
-                CatalogDestination.Reader(request.comic, request.chapter, request.initialPageIndex),
-            )
+            is CatalogOpenRequest.Resume -> {
+                navigate(CatalogDestination.Detail(request.comic))
+                navigate(
+                    CatalogDestination.Reader(request.comic, request.chapter, request.initialPageIndex),
+                )
+            }
         }
         onOpenRequestHandled()
     }
@@ -179,6 +183,10 @@ fun CatalogExperience(
 
     BackHandler(enabled = stack.size > 1) {
         navigateBack()
+    }
+
+    BackHandler(enabled = stack.size == 1 && onBrowseRootBack != null) {
+        onBrowseRootBack?.invoke()
     }
 
     when (current) {
@@ -512,7 +520,7 @@ private fun CatalogSearchScreen(
         }
 
         when {
-            state.loading -> {
+            state.loading && state.results.isEmpty() && state.novelResults.isEmpty() -> {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     LoadingBlock(
                         modifier = Modifier
@@ -560,7 +568,18 @@ private fun CatalogSearchScreen(
                         onClick = { onOpenComic(comic) },
                     )
                 }
-                if (state.hasMore) {
+                if (state.loading) {
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "loading-more") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 10.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(26.dp), strokeWidth = 2.5.dp)
+                        }
+                    }
+                } else if (state.hasMore) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         TextButton(
                             onClick = { search(loadMore = true) },
@@ -1094,6 +1113,33 @@ private fun NovelReaderScreen(
     }
 }
 
+private fun cleanCommentText(raw: String): String {
+    var text = raw
+        .replace(Regex("(?i)<br\\s*/?>"), "\n")
+        .replace(Regex("(?i)</p\\s*>"), "\n")
+        .replace(Regex("<[^>]+>"), "")
+    text = text
+        .replace("&nbsp;", " ")
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#039;", "'")
+        .replace("&hellip;", "…")
+    text = Regex("&#(x?[0-9A-Fa-f]+);").replace(text) { match ->
+        val value = match.groupValues[1]
+        val codePoint = if (value.startsWith("x", ignoreCase = true)) {
+            value.drop(1).toIntOrNull(16)
+        } else {
+            value.toIntOrNull()
+        }
+        codePoint?.let { runCatching { String(Character.toChars(it)) }.getOrNull() } ?: match.value
+    }
+    return text
+        .replace(Regex("\\n{3,}"), "\n\n")
+        .trim()
+}
+
 private fun cleanNovelText(raw: String): String {
     var text = raw
         .replace(Regex("(?i)<br\\s*/?>"), "\n")
@@ -1480,7 +1526,7 @@ private fun ComicDetailScreen(
                                         }
                                     }
                                     Text(
-                                        text = comment.content,
+                                        text = cleanCommentText(comment.content),
                                         modifier = Modifier.padding(top = 7.dp),
                                         style = MaterialTheme.typography.bodyMedium,
                                     )

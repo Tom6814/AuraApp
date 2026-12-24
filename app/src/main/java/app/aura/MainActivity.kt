@@ -278,6 +278,10 @@ fun AuraRoot(
                     providers = providers,
                     device = deviceInfo,
                     onLoggedIn = { auraLoginState = AuraLoginState.Ready },
+                    onUseLocalMode = {
+                        selectedMode = ClientMode.Local
+                        onModeSelected(ClientMode.Local)
+                    },
                 )
                 else -> HomeScreen(
                     mode = mode,
@@ -626,6 +630,7 @@ private fun AuraLoginScreen(
     providers: ClientProviderBundle,
     device: DeviceInfo,
     onLoggedIn: () -> Unit,
+    onUseLocalMode: () -> Unit,
 ) {
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
@@ -738,6 +743,14 @@ private fun AuraLoginScreen(
                 )
             }
         }
+        TextButton(
+            onClick = onUseLocalMode,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 14.dp),
+        ) {
+            Text("暂不登录，改用本地模式")
+        }
     }
 }
 
@@ -774,6 +787,7 @@ private fun HomeScreen(
     var readerActive by remember { mutableStateOf(false) }
     var catalogOpenRequest by remember { mutableStateOf<CatalogOpenRequest?>(null) }
     var moreOpen by remember { mutableStateOf(false) }
+    var returnToLibrary by remember { mutableStateOf(false) }
     val immersiveReader = readerActive && selectedTab == HomeTab.Browse
 
     LaunchedEffect(selectedTab) {
@@ -802,6 +816,14 @@ private fun HomeScreen(
                     openRequest = catalogOpenRequest,
                     onOpenRequestHandled = { catalogOpenRequest = null },
                     onReaderActiveChanged = { readerActive = it },
+                    onBrowseRootBack = if (returnToLibrary) {
+                        {
+                            returnToLibrary = false
+                            selectedTab = HomeTab.Library
+                        }
+                    } else {
+                        null
+                    },
                 )
                 HomeTab.Library -> LibraryScreen(
                     providers = providers,
@@ -810,10 +832,12 @@ private fun HomeScreen(
                         .padding(horizontal = 24.dp),
                     onResume = { comic, chapter, pageIndex ->
                         catalogOpenRequest = CatalogOpenRequest.Resume(comic, chapter, pageIndex)
+                        returnToLibrary = true
                         selectedTab = HomeTab.Browse
                     },
                     onOpenComic = { comic ->
                         catalogOpenRequest = CatalogOpenRequest.Detail(comic)
+                        returnToLibrary = true
                         selectedTab = HomeTab.Browse
                     },
                 )
@@ -861,7 +885,10 @@ private fun HomeScreen(
                 HomeTab.entries.filter { it.inBottomBar }.forEach { tab ->
                     NavigationBarItem(
                         selected = selectedTab == tab,
-                        onClick = { selectedTab = tab },
+                        onClick = {
+                            returnToLibrary = false
+                            selectedTab = tab
+                        },
                         icon = {
                             Icon(
                                 painter = painterResource(tab.iconRes),

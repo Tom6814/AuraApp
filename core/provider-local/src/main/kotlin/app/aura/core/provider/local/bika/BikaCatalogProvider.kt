@@ -21,8 +21,16 @@ class BikaCatalogProvider(
     private val apiClient: BikaApiClient = BikaApiClient(),
     private val tokenProvider: suspend () -> String? = { null },
 ) {
-    suspend fun home(): List<ComicSummary> {
+    private suspend fun requireToken(): String {
         val token = tokenProvider()
+        if (token.isNullOrBlank()) {
+            throw BikaAuthException("哔咔需要登录：请先在设置里登录哔咔账号")
+        }
+        return token
+    }
+
+    suspend fun home(): List<ComicSummary> {
+        val token = requireToken()
         val randomComics = runCatching {
             apiClient.get("/comics/random", token = token).asObject()
         }.getOrNull()
