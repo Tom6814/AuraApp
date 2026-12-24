@@ -31,6 +31,8 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Surface
@@ -742,12 +744,13 @@ private fun AuraLoginScreen(
 private enum class HomeTab(
     val label: String,
     val iconRes: Int,
+    val inBottomBar: Boolean = true,
 ) {
     Browse("浏览", R.drawable.ic_nav_browse),
     Library("书架", R.drawable.ic_nav_library),
     Downloads("下载", R.drawable.ic_nav_download),
-    Plugins("插件", R.drawable.ic_nav_plugin),
-    Settings("设置", R.drawable.ic_nav_settings),
+    Plugins("插件", R.drawable.ic_nav_plugin, inBottomBar = false),
+    Settings("设置", R.drawable.ic_nav_settings, inBottomBar = false),
 }
 
 @Composable
@@ -770,6 +773,7 @@ private fun HomeScreen(
     var selectedTab by remember { mutableStateOf(HomeTab.Browse) }
     var readerActive by remember { mutableStateOf(false) }
     var catalogOpenRequest by remember { mutableStateOf<CatalogOpenRequest?>(null) }
+    var moreOpen by remember { mutableStateOf(false) }
     val immersiveReader = readerActive && selectedTab == HomeTab.Browse
 
     LaunchedEffect(selectedTab) {
@@ -854,7 +858,7 @@ private fun HomeScreen(
                 containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
                 tonalElevation = 3.dp,
             ) {
-                HomeTab.entries.forEach { tab ->
+                HomeTab.entries.filter { it.inBottomBar }.forEach { tab ->
                     NavigationBarItem(
                         selected = selectedTab == tab,
                         onClick = { selectedTab = tab },
@@ -866,6 +870,81 @@ private fun HomeScreen(
                         },
                         label = { Text(tab.label) },
                     )
+                }
+                NavigationBarItem(
+                    selected = selectedTab == HomeTab.Plugins || selectedTab == HomeTab.Settings,
+                    onClick = { moreOpen = true },
+                    icon = {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_nav_more),
+                            contentDescription = "更多",
+                        )
+                    },
+                    label = { Text("更多") },
+                )
+            }
+        }
+    }
+    if (moreOpen) {
+        MoreSheet(
+            onDismiss = { moreOpen = false },
+            onOpenTab = { tab ->
+                moreOpen = false
+                selectedTab = tab
+            },
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MoreSheet(
+    onDismiss: () -> Unit,
+    onOpenTab: (HomeTab) -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(modifier = Modifier.padding(bottom = 28.dp)) {
+            Text(
+                text = "更多功能",
+                modifier = Modifier.padding(horizontal = 24.dp),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                text = "之后社区、服务器下载和 AI 助手等入口也会放在这里。",
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            HomeTab.entries.filter { !it.inBottomBar }.forEach { tab ->
+                Surface(
+                    onClick = { onOpenTab(tab) },
+                    modifier = Modifier.fillMaxWidth(),
+                    color = Color.Transparent,
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 15.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .background(MaterialTheme.colorScheme.secondaryContainer, CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                painter = painterResource(tab.iconRes),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.size(21.dp),
+                            )
+                        }
+                        Text(
+                            text = tab.label,
+                            modifier = Modifier.padding(start = 14.dp),
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                    }
                 }
             }
         }
