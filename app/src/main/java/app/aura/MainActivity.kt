@@ -50,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -65,6 +66,8 @@ import app.aura.core.provider.aura.AuraApiException
 import app.aura.core.provider.aura.AuraProviderFactory
 import app.aura.core.provider.local.LocalProviderFactory
 import app.aura.ui.theme.AuraAppTheme
+import app.aura.ui.theme.AuraThemeMode
+import app.aura.ui.theme.AuraThemePreset
 import java.util.UUID
 import kotlinx.coroutines.launch
 
@@ -78,9 +81,23 @@ class MainActivity : ComponentActivity() {
         val watermarkRemovalEnabled = preferences.getBoolean("watermark_removal_enabled", false)
         val storedMode = preferences.getString("selected_mode", null)
             ?.let { value -> runCatching { ClientMode.valueOf(value) }.getOrNull() }
+        val storedThemePreset = preferences.getString("theme_preset", null)
+            ?.let { value -> runCatching { AuraThemePreset.valueOf(value) }.getOrNull() }
+            ?: AuraThemePreset.Paper
+        val storedThemeMode = preferences.getString("theme_mode", null)
+            ?.let { value -> runCatching { AuraThemeMode.valueOf(value) }.getOrNull() }
+            ?: AuraThemeMode.System
+        val storedDynamicColor = preferences.getBoolean("dynamic_color", false)
 
         setContent {
-            AuraAppTheme {
+            var themePreset by remember { mutableStateOf(storedThemePreset) }
+            var themeMode by remember { mutableStateOf(storedThemeMode) }
+            var dynamicColor by remember { mutableStateOf(storedDynamicColor) }
+            AuraAppTheme(
+                preset = themePreset,
+                themeMode = themeMode,
+                dynamicColor = dynamicColor,
+            ) {
                 AuraRoot(
                     initialAgeConfirmed = ageConfirmed,
                     initialMode = storedMode,
@@ -93,6 +110,21 @@ class MainActivity : ComponentActivity() {
                     },
                     onWatermarkRemovalChanged = { enabled ->
                         preferences.edit().putBoolean("watermark_removal_enabled", enabled).apply()
+                    },
+                    themePreset = themePreset,
+                    themeMode = themeMode,
+                    dynamicColor = dynamicColor,
+                    onThemePresetChanged = { preset ->
+                        themePreset = preset
+                        preferences.edit().putString("theme_preset", preset.name).apply()
+                    },
+                    onThemeModeChanged = { mode ->
+                        themeMode = mode
+                        preferences.edit().putString("theme_mode", mode.name).apply()
+                    },
+                    onDynamicColorChanged = { enabled ->
+                        dynamicColor = enabled
+                        preferences.edit().putBoolean("dynamic_color", enabled).apply()
                     },
                 )
             }
@@ -115,6 +147,12 @@ fun AuraRoot(
     onAgeConfirmed: () -> Unit,
     onModeSelected: (ClientMode) -> Unit,
     onWatermarkRemovalChanged: (Boolean) -> Unit,
+    themePreset: AuraThemePreset,
+    themeMode: AuraThemeMode,
+    dynamicColor: Boolean,
+    onThemePresetChanged: (AuraThemePreset) -> Unit,
+    onThemeModeChanged: (AuraThemeMode) -> Unit,
+    onDynamicColorChanged: (Boolean) -> Unit,
 ) {
     var ageConfirmed by remember { mutableStateOf(initialAgeConfirmed) }
     var selectedMode by remember { mutableStateOf(initialMode) }
@@ -221,6 +259,12 @@ fun AuraRoot(
                     onAuraLoggedOut = {
                         auraLoginState = AuraLoginState.Required
                     },
+                    themePreset = themePreset,
+                    themeMode = themeMode,
+                    dynamicColor = dynamicColor,
+                    onThemePresetChanged = onThemePresetChanged,
+                    onThemeModeChanged = onThemeModeChanged,
+                    onDynamicColorChanged = onDynamicColorChanged,
                 )
             }
         }
@@ -679,6 +723,12 @@ private fun HomeScreen(
     onWatermarkRemovalChanged: (Boolean) -> Unit,
     onModeSelected: (ClientMode) -> Unit,
     onAuraLoggedOut: () -> Unit,
+    themePreset: AuraThemePreset,
+    themeMode: AuraThemeMode,
+    dynamicColor: Boolean,
+    onThemePresetChanged: (AuraThemePreset) -> Unit,
+    onThemeModeChanged: (AuraThemeMode) -> Unit,
+    onDynamicColorChanged: (Boolean) -> Unit,
 ) {
     var selectedTab by remember { mutableStateOf(HomeTab.Browse) }
     var readerActive by remember { mutableStateOf(false) }
@@ -741,6 +791,12 @@ private fun HomeScreen(
                     onWatermarkRemovalChanged = onWatermarkRemovalChanged,
                     onModeSelected = onModeSelected,
                     onAuraLoggedOut = onAuraLoggedOut,
+                    themePreset = themePreset,
+                    themeMode = themeMode,
+                    dynamicColor = dynamicColor,
+                    onThemePresetChanged = onThemePresetChanged,
+                    onThemeModeChanged = onThemeModeChanged,
+                    onDynamicColorChanged = onDynamicColorChanged,
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(horizontal = 24.dp),
@@ -859,6 +915,12 @@ private fun SettingsScreen(
     onWatermarkRemovalChanged: (Boolean) -> Unit,
     onModeSelected: (ClientMode) -> Unit,
     onAuraLoggedOut: () -> Unit,
+    themePreset: AuraThemePreset,
+    themeMode: AuraThemeMode,
+    dynamicColor: Boolean,
+    onThemePresetChanged: (AuraThemePreset) -> Unit,
+    onThemeModeChanged: (AuraThemeMode) -> Unit,
+    onDynamicColorChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -903,6 +965,15 @@ private fun SettingsScreen(
                 modifier = Modifier.padding(top = 12.dp),
             )
         }
+        ThemeSettingsSection(
+            preset = themePreset,
+            themeMode = themeMode,
+            dynamicColor = dynamicColor,
+            onPresetChanged = onThemePresetChanged,
+            onThemeModeChanged = onThemeModeChanged,
+            onDynamicColorChanged = onDynamicColorChanged,
+            modifier = Modifier.padding(top = 28.dp),
+        )
         Text(
             text = "图像处理",
             modifier = Modifier.padding(top = 28.dp),
@@ -939,6 +1010,154 @@ private fun SettingsScreen(
             providers = providers,
             modifier = Modifier.padding(top = 28.dp),
         )
+    }
+}
+
+@Composable
+private fun ThemeSettingsSection(
+    preset: AuraThemePreset,
+    themeMode: AuraThemeMode,
+    dynamicColor: Boolean,
+    onPresetChanged: (AuraThemePreset) -> Unit,
+    onThemeModeChanged: (AuraThemeMode) -> Unit,
+    onDynamicColorChanged: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier) {
+        Text(
+            text = "外观与皮肤",
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+        )
+        Text(
+            text = "先提供几套完整配色；后续插件皮肤会复用这套主题入口。",
+            modifier = Modifier.padding(top = 5.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 12.dp),
+            shape = RoundedCornerShape(22.dp),
+            color = MaterialTheme.colorScheme.surface,
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text("亮度", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Row(
+                    modifier = Modifier.padding(top = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    AuraThemeMode.entries.forEach { mode ->
+                        ThemeChoiceChip(
+                            text = mode.label,
+                            selected = themeMode == mode,
+                            modifier = Modifier.weight(1f),
+                            onClick = { onThemeModeChanged(mode) },
+                        )
+                    }
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    Row(
+                        modifier = Modifier.padding(top = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("跟随系统材质色", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "打开后会优先使用 Android 动态配色。",
+                                modifier = Modifier.padding(top = 3.dp),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(checked = dynamicColor, onCheckedChange = onDynamicColorChanged)
+                    }
+                }
+                Text(
+                    text = "皮肤",
+                    modifier = Modifier.padding(top = 16.dp),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Row(
+                    modifier = Modifier.padding(top = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    AuraThemePreset.entries.forEach { item ->
+                        ThemePresetCard(
+                            preset = item,
+                            selected = preset == item,
+                            enabled = !dynamicColor,
+                            modifier = Modifier.weight(1f),
+                            onClick = { onPresetChanged(item) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThemeChoiceChip(
+    text: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier,
+        shape = RoundedCornerShape(15.dp),
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+    ) {
+        Text(
+            text = text,
+            modifier = Modifier.padding(vertical = 9.dp),
+            textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.labelLarge,
+            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+        )
+    }
+}
+
+@Composable
+private fun ThemePresetCard(
+    preset: AuraThemePreset,
+    selected: Boolean,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier.border(
+            width = if (selected) 2.dp else 1.dp,
+            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+            shape = RoundedCornerShape(16.dp),
+        ),
+        shape = RoundedCornerShape(16.dp),
+        color = if (enabled) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+    ) {
+        Column(
+            modifier = Modifier.padding(vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(22.dp)
+                    .background(Color(preset.swatch), CircleShape),
+            )
+            Text(
+                text = preset.label,
+                modifier = Modifier.padding(top = 6.dp),
+                style = MaterialTheme.typography.labelMedium,
+                color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+            )
+        }
     }
 }
 
