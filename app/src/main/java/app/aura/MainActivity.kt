@@ -1,5 +1,11 @@
 package app.aura
 
+import androidx.compose.material3.rememberModalBottomSheetState
+
+import app.aura.core.kernel.ContributionSlots
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
+
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -806,6 +812,8 @@ private fun HomeScreen(
     onAiThemeChanged: () -> Unit,
 ) {
     val context = LocalContext.current
+    var pluginPageTarget by remember { mutableStateOf<PluginPageTarget?>(null) }
+    var pluginDetailOpen by remember { mutableStateOf(false) }
     var selectedTab by remember { mutableStateOf(HomeTab.Browse) }
     var readerActive by remember { mutableStateOf(false) }
     var browseDepth by remember { mutableIntStateOf(1) }
@@ -881,6 +889,7 @@ private fun HomeScreen(
                     onWatermarkRemovalChanged = onWatermarkRemovalChanged,
                     onThemePresetChanged = onThemePresetChanged,
                     onCustomPrimaryColorChanged = onCustomPrimaryColorChanged,
+                    onDetailOpenChanged = { pluginDetailOpen = it },
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(horizontal = 24.dp),
@@ -914,7 +923,7 @@ private fun HomeScreen(
                 )
             }
         }
-        if (!immersiveReader && !browseSubpage) {
+        if (!immersiveReader && !browseSubpage && !pluginDetailOpen && pluginPageTarget == null) {
             NavigationBar(
                 containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
                 tonalElevation = 3.dp,
@@ -956,6 +965,18 @@ private fun HomeScreen(
                 moreOpen = false
                 selectedTab = tab
             },
+            onOpenPluginPage = { target ->
+                moreOpen = false
+                pluginPageTarget = target
+            },
+        )
+    }
+    pluginPageTarget?.let { target ->
+        androidx.activity.compose.BackHandler { pluginPageTarget = null }
+        PluginPageScreen(
+            target = target,
+            host = remember { AndroidPluginHost(context.applicationContext) },
+            onBack = { pluginPageTarget = null },
         )
     }
 }
@@ -965,8 +986,19 @@ private fun HomeScreen(
 private fun MoreSheet(
     onDismiss: () -> Unit,
     onOpenTab: (HomeTab) -> Unit,
+    onOpenPluginPage: (PluginPageTarget) -> Unit,
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    val sheetState = rememberModalBottomSheetState()
+    val sheetScope = rememberCoroutineScope()
+    fun closeThen(action: () -> Unit) {
+        sheetScope.launch {
+            // 先动画收好 sheet 再导航——否则对话框窗口残留不可见地盖在屏幕上吃掉触摸
+            runCatching { sheetState.hide() }
+            onDismiss()
+            action()
+        }
+    }
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(modifier = Modifier.padding(bottom = 28.dp)) {
             Text(
                 text = "更多功能",
@@ -982,7 +1014,7 @@ private fun MoreSheet(
             )
             HomeTab.entries.filter { !it.inBottomBar }.forEach { tab ->
                 Surface(
-                    onClick = { onOpenTab(tab) },
+                    onClick = { closeThen { onOpenTab(tab) } },
                     modifier = Modifier.fillMaxWidth(),
                     color = Color.Transparent,
                 ) {
@@ -1005,6 +1037,44 @@ private fun MoreSheet(
                         }
                         Text(
                             text = tab.label,
+                            modifier = Modifier.padding(start = 14.dp),
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                    }
+                }
+            }
+            // 贡献点插槽：插件注册的菜单项自动出现，零接线
+            val menuTick = rememberContributionTick(ContributionSlots.MENU_ENTRIES)
+            val menuEntries = remember(menuTick) {
+                AuraKernel.contributions.contributions(ContributionSlots.MENU_ENTRIES)
+            }
+            menuEntries.forEach { entry ->
+                val title = entry.payload["title"]?.jsonPrimitive?.contentOrNull.orEmpty().ifBlank { entry.id }
+                val pageId = entry.payload["page"]?.jsonPrimitive?.contentOrNull.orEmpty().ifBlank { entry.id }
+                Surface(
+                    onClick = { closeThen { onOpenPluginPage(PluginPageTarget(entry.pluginId, pageId, title)) } },
+                    modifier = Modifier.fillMaxWidth(),
+                    color = Color.Transparent,
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 15.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .background(MaterialTheme.colorScheme.tertiaryContainer, CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_nav_plugin),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                modifier = Modifier.size(21.dp),
+                            )
+                        }
+                        Text(
+                            text = title,
                             modifier = Modifier.padding(start = 14.dp),
                             style = MaterialTheme.typography.titleMedium,
                         )

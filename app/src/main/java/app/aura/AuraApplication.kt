@@ -12,6 +12,9 @@ class AuraApplication : Application() {
         super.onCreate()
         AndroidDownloadStore.initialize(this)
         LayoutConfig.initialize(this)
+        kotlinx.coroutines.runBlocking {
+            AuraKernel.initialize(this@AuraApplication)
+        }
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
             runCatching {

@@ -143,9 +143,9 @@ class BikaApiClient(
 
     private fun encodeQuery(query: List<Pair<String, String>>): String {
         return query.joinToString("&") { (name, value) ->
-            URLEncoder.encode(name, StandardCharsets.UTF_8) +
+            URLEncoder.encode(name, "UTF-8") +
                 "=" +
-                URLEncoder.encode(value, StandardCharsets.UTF_8)
+                URLEncoder.encode(value, "UTF-8")
         }
     }
 

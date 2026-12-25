@@ -1,11 +1,11 @@
 package app.aura.core.provider.local.copy
 
-import java.util.Base64
+import app.aura.core.provider.local.CompatBase64
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 
 suspend fun CopyApiClient.signIn(username: String, password: String): String {
-    val encodedPassword = Base64.getEncoder().encodeToString("$password-1729".toByteArray(Charsets.UTF_8))
+    val encodedPassword = CompatBase64.encode("$password-1729".toByteArray(Charsets.UTF_8))
     val result = postForm(
         "/login",
         listOf(

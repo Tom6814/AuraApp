@@ -59,12 +59,14 @@ fun PluginScreen(
     onThemePresetChanged: (AuraThemePreset) -> Unit,
     onCustomPrimaryColorChanged: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    onDetailOpenChanged: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
     val host = remember { AndroidPluginHost(context.applicationContext) }
     val scope = rememberCoroutineScope()
     var plugins by remember { mutableStateOf<List<InstalledPlugin>>(emptyList()) }
     var selectedPluginId by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(selectedPluginId) { onDetailOpenChanged(selectedPluginId != null) }
     var importMessage by remember { mutableStateOf<String?>(null) }
     var importing by remember { mutableStateOf(false) }
 

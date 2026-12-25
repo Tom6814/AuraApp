@@ -1,0 +1,30 @@
+{
+  "id": "demo.reading-stats",
+  "name": "阅读统计",
+  "version": "1.0.0",
+  "type": "Script",
+  "main": "main.js",
+  "description": "示例：纯脚本声明式页面，统计你的阅读历史",
+  "permissions": [
+    "SystemNotifications"
+  ],
+  "contributes": {
+    "pages": [
+      {
+        "id": "stats",
+        "title": "阅读统计"
+      }
+    ],
+    "menuEntries": [
+      {
+        "id": "stats-entry",
+        "title": "阅读统计",
+        "page": "stats"
+      }
+    ]
+  },
+  "format": "aura.script/v1",
+  "runtime": "JavaScript",
+  "hostApi": "2026.1",
+  "entry": "main.js"
+}

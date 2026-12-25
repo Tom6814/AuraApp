@@ -113,11 +113,14 @@ private class JmDescrambleFetcher(
             } else {
                 decoded
             }
-            output = if (data.removeWatermark && data.photoId != null) {
-                WatermarkCleaner.removeBottomLeftWatermark(context, rearranged)
-            } else {
-                rearranged
+            // 渲染管线瀑布链：水印清理与其他图片处理都是链上插件，可拦截可替换
+            val rendered = AuraKernel.root.waterfall(
+                "reader/page-render",
+                ReaderPagePayload(bitmap = rearranged, photoId = data.photoId, url = data.url),
+            ) {
+                ReaderPagePayload(bitmap = rearranged, photoId = data.photoId, url = data.url)
             }
+            output = (rendered as? ReaderPagePayload)?.bitmap ?: rearranged
             runCatching { writeProcessedCache(context, cacheKey, output) }
         }
         DrawableResult(

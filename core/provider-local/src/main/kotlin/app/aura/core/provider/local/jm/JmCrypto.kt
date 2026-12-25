@@ -1,7 +1,7 @@
 package app.aura.core.provider.local.jm
 
 import java.security.MessageDigest
-import java.util.Base64
+import app.aura.core.provider.local.CompatBase64
 import javax.crypto.Cipher
 import javax.crypto.spec.SecretKeySpec
 
@@ -18,7 +18,7 @@ internal object JmCrypto {
     fun tokenParam(epochSeconds: Long): String = "$epochSeconds,2.0.30"
 
     fun decryptData(encoded: String, epochSeconds: Long): ByteArray {
-        val encrypted = Base64.getDecoder().decode(encoded)
+        val encrypted = CompatBase64.decode(encoded)
         val key = md5Hex(epochSeconds.toString() + APP_SECRET).toByteArray(Charsets.US_ASCII)
         val cipher = Cipher.getInstance("AES/ECB/PKCS5Padding")
         cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"))

@@ -28,6 +28,12 @@ object AuraScriptRuntime {
         fun notify(title: String, body: String): String
         fun setPref(key: String, value: String)
         fun getPref(key: String): String?
+
+        /** 读取最近阅读历史，JSON 数组字符串。可选能力，默认空。 */
+        fun history(): String = "[]"
+
+        /** 受限联网 GET，返回响应体。默认拒绝。 */
+        fun httpGet(url: String): String = throw SecurityException("插件没有 NetworkAccess 权限")
     }
 
     sealed interface InvokeResult {
@@ -63,7 +69,16 @@ object AuraScriptRuntime {
                 if (result !== null && result !== undefined && result !== 'ok') { throw new Error(String(result)); }
             },
             setPref: function(key, value) { _host_call('setPref', JSON.stringify({key: String(key), value: String(value)})); },
-            getPref: function(key) { return _host_call('getPref', String(key)); }
+            getPref: function(key) { return _host_call('getPref', String(key)); },
+            history: function() {
+                var raw = _host_call('history', '');
+                try { return JSON.parse(raw || '[]'); } catch (e) { return []; }
+            },
+            httpGet: function(url) {
+                var result = _host_call('httpGet', String(url));
+                if (result !== null && result !== undefined && result.indexOf('错误：') === 0) { throw new Error(result); }
+                return result;
+            }
         };
     """
 
@@ -110,6 +125,79 @@ object AuraScriptRuntime {
         }
     }
 
+    // ---------- 页面会话：作用域保活，支持声明式 UI 渲染 ----------
+
+    class ScriptSession(
+        private val script: String,
+        private val bridge: HostBridge,
+    ) {
+        private var cx: Context? = null
+        private var scope: Scriptable? = null
+        private val executor = java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "aura-script-session").apply { isDaemon = true }
+        }
+
+        fun start(): String? = runOnThread {
+            val context = factory.enterContext()
+            val scopeObj = context.initSafeStandardObjects(null, true)
+            ScriptableObject.putProperty(scopeObj, "_host_call", buildHostFn())
+            context.evaluateString(scopeObj, PRELUDE, "prelude.js", 1, null)
+            context.evaluateString(scopeObj, script, "main.js", 1, null)
+            cx = context
+            scope = scopeObj
+            null
+        }
+
+        /** 调用指定函数并把返回值 JSON 化。 */
+        fun callJson(functionName: String, argument: String?): String? = runOnThread {
+            val context = cx ?: return@runOnThread null
+            val scopeObj = scope ?: return@runOnThread null
+            val candidate = ScriptableObject.getProperty(scopeObj, functionName)
+            if (candidate !is Function) return@runOnThread null
+            val result = candidate.call(context, scopeObj, scopeObj, arrayOf(argument))
+            ScriptableObject.putProperty(scopeObj, "__page_result", result)
+            val json = context.evaluateString(
+                scopeObj,
+                "JSON.stringify(typeof __page_result === 'undefined' ? null : __page_result)",
+                "stringify.js",
+                1,
+                null,
+            )
+            json?.toString()
+        }
+
+        fun hasFunction(functionName: String): Boolean = runOnThread {
+            val scopeObj = scope ?: return@runOnThread false
+            ScriptableObject.getProperty(scopeObj, functionName) is Function
+        } ?: false
+
+        fun close() {
+            executor.shutdown()
+        }
+
+        private fun <T> runOnThread(block: () -> T): T? {
+            return runCatching {
+                executor.submit<T> { block() }.get(10, java.util.concurrent.TimeUnit.SECONDS)
+            }.getOrNull()
+        }
+
+        private fun buildHostFn(): BaseFunction {
+            return object : BaseFunction() {
+                override fun call(
+                    callCx: Context,
+                    callScope: Scriptable,
+                    thisObj: Scriptable?,
+                    args: Array<out Any?>,
+                ): Any? {
+                    val name = args.getOrNull(0)?.let(Context::toString) ?: return null
+                    val payload = args.getOrNull(1)?.let(Context::toString)
+                    return runCatching { dispatch(bridge, name, payload) }
+                        .getOrElse { "错误：${it.message ?: "宿主调用失败"}" }
+                }
+            }
+        }
+    }
+
     private fun dispatch(bridge: HostBridge, name: String, payload: String?): String? {
         return when (name) {
             "log" -> {
@@ -126,6 +214,8 @@ object AuraScriptRuntime {
                 null
             }
             "getPref" -> bridge.getPref(payload.orEmpty())
+            "history" -> bridge.history()
+            "httpGet" -> bridge.httpGet(payload.orEmpty())
             else -> "未知宿主接口：$name"
         }
     }
@@ -137,7 +227,15 @@ class ScriptPluginHostBridge(
     private val pluginId: String,
     private val permissions: Set<app.aura.core.plugin.PluginPermission>,
     private val sink: (String) -> Unit,
+    private val historyProvider: (suspend () -> String)? = null,
 ) : AuraScriptRuntime.HostBridge {
+
+    override fun history(): String {
+        val provider = historyProvider ?: return "[]"
+        return runCatching {
+            kotlinx.coroutines.runBlocking { provider() }
+        }.getOrDefault("[]")
+    }
 
     override fun log(message: String) {
         sink(message.take(500))

@@ -70,6 +70,7 @@ class AndroidPluginHost(
         }
         if (loadScriptPlugin(pluginId) != null) {
             preferences.edit().putBoolean(scriptEnabledKey(pluginId), true).apply()
+            PluginKernelBridge.mountPlugin(this, pluginId, appContext)
         }
     }
 
@@ -87,6 +88,7 @@ class AndroidPluginHost(
         if (loadScriptPlugin(pluginId) != null) {
             preferences.edit().putBoolean(scriptEnabledKey(pluginId), false).apply()
         }
+        PluginKernelBridge.unmountPlugin(pluginId)
     }
 
     override suspend fun uninstall(pluginId: String, deleteData: Boolean) {
@@ -115,6 +117,7 @@ class AndroidPluginHost(
             .edit()
             .clear()
             .apply()
+        PluginKernelBridge.unmountPlugin(pluginId)
     }
 
     override suspend fun installed(): List<InstalledPlugin> {
@@ -375,6 +378,9 @@ class AndroidPluginHost(
                 metadata = buildMap {
                     if (actions.isNotEmpty()) {
                         put("actions", JsonArray(actions.map { JsonPrimitive(it) }).toString())
+                    }
+                    (root["contributes"] as? JsonObject)?.let { contributes ->
+                        put("contributes", contributes.toString())
                     }
                     root.string("description").takeIf { it.isNotBlank() }?.let { put("description", it) }
                 },
