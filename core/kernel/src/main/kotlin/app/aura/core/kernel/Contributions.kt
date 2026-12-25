@@ -12,6 +12,7 @@ object ContributionSlots {
     const val HOME_SECTIONS = "aura.homeSections"
     const val DETAIL_MODULES = "aura.detailModules"
     const val READER_ACTIONS = "aura.readerActions"
+    const val DOCK_ENTRIES = "aura.dockEntries"
     const val SETTINGS_SECTIONS = "aura.settingsSections"
 }
 

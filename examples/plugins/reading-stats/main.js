@@ -38,8 +38,50 @@ function page_stats() {
     return { type: 'column', spacing: 4, children: children };
 }
 
-function onEvent(action) {
+function onEvent(action, payload) {
     if (action === 'remind') {
         aura.notify('阅读统计', '别忘了继续看你的漫画！');
     }
+    if (action === 'save-note') {
+        aura.notify('阅读统计', '笔记已保存');
+    }
+    if (action === 'input:note' && payload) {
+        aura.setPref('detail-note', payload);
+    }
+    if (action === 'switch:collect') {
+        aura.setPref('collect-stats', payload === 'true' ? 'on' : 'off');
+    }
+}
+
+function block_statsbanner() {
+    var history = aura.history();
+    return { type: 'row', spacing: 8, children: [
+        { type: 'text', text: '已记录 ' + history.length + ' 条阅读历史', style: 'bodyMedium' },
+        { type: 'textButton', title: '详情', action: 'open-stats' }
+    ]};
+}
+
+function block_detailnote() {
+    var note = aura.getPref('detail-note') || '';
+    return { type: 'column', spacing: 6, children: [
+        { type: 'input', key: 'note', hint: '给这部作品写点笔记…', value: note },
+        { type: 'button', title: '保存笔记', action: 'save-note', fill: false }
+    ]};
+}
+
+function block_statssettings() {
+    var enabled = aura.getPref('collect-stats') !== 'off';
+    return { type: 'column', spacing: 4, children: [
+        { type: 'switch', key: 'collect', title: '记录阅读统计', value: enabled },
+        { type: 'text', text: '关闭后插件不再读取历史数据。', style: 'bodySmall' }
+    ]};
+}
+
+function mark_reading(payload) {
+    var info = payload ? JSON.parse(payload) : {};
+    aura.notify('阅读统计', '已标记：' + (info.comicTitle || '当前漫画'));
+}
+
+function onAction(action, payload) {
+    if (action === 'mark_reading') { mark_reading(payload); }
 }

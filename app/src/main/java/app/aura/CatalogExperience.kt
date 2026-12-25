@@ -1,5 +1,11 @@
 package app.aura
 
+import kotlinx.serialization.json.jsonPrimitive
+
+import kotlinx.serialization.json.contentOrNull
+
+import app.aura.core.kernel.ContributionSlots
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -102,6 +108,8 @@ import coil.compose.SubcomposeAsyncImageContent
 import coil.request.ImageRequest
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 
 private class CatalogBrowseState {
@@ -290,7 +298,11 @@ private fun CatalogBrowseScreen(
         }
     }
 
-    LazyVerticalGrid(
+    val homeContribTick = rememberContributionTick(app.aura.core.kernel.ContributionSlots.HOME_SECTIONS)
+        val homeContribs = remember(homeContribTick) {
+            AuraKernel.contributions.contributions(app.aura.core.kernel.ContributionSlots.HOME_SECTIONS)
+        }
+        LazyVerticalGrid(
         columns = GridCells.Fixed(2),
         modifier = modifier.fillMaxSize(),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -398,6 +410,28 @@ private fun CatalogBrowseScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(420.dp),
+                    )
+                }
+            }
+        }
+        homeContribs.forEach { contribution ->
+            item(span = { GridItemSpan(maxLineSpan) }, key = "home-plugin-${contribution.pluginId}-${contribution.id}") {
+                val title = contribution.payload["title"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                Column {
+                    if (title.isNotBlank()) {
+                        Text(
+                            text = title,
+                            modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    val blockCtx = LocalContext.current
+                    PluginContributionBlock(
+                        pluginId = contribution.pluginId,
+                        slot = contribution.slot,
+                        blockId = contribution.id,
+                        host = remember(blockCtx) { AndroidPluginHost(blockCtx.applicationContext) },
                     )
                 }
             }
@@ -1730,6 +1764,31 @@ private fun ComicDetailScreen(
                             Text(if (commentsLoadingMore) "加载中…" else "加载更多评论")
                         }
                     }
+                    // 贡献点插槽：脚本插件的详情模块
+                    val detailContribTick = rememberContributionTick(ContributionSlots.DETAIL_MODULES)
+                    val detailContribs = remember(detailContribTick) {
+                        AuraKernel.contributions.contributions(ContributionSlots.DETAIL_MODULES)
+                    }
+                    detailContribs.forEach { contribution ->
+                        val moduleTitle = contribution.payload["title"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                        Column(modifier = Modifier.padding(top = 16.dp)) {
+                            if (moduleTitle.isNotBlank()) {
+                                Text(
+                                    text = moduleTitle,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                            }
+                            val blockCtx = LocalContext.current
+                            PluginContributionBlock(
+                                pluginId = contribution.pluginId,
+                                slot = contribution.slot,
+                                blockId = contribution.id,
+                                host = remember(blockCtx) { AndroidPluginHost(blockCtx.applicationContext) },
+                            )
+                        }
+                    }
                     Spacer(modifier = Modifier.height(24.dp))
                     }
                 }
@@ -2070,6 +2129,64 @@ private fun ComicReaderScreen(
                 val currentIndex = allChapters.indexOfFirst { it.id == chapterSummary.id }
                 val previousChapter = allChapters.getOrNull(currentIndex - 1)
                 val nextChapter = allChapters.getOrNull(currentIndex + 1)
+                // 贡献点插槽：脚本插件的阅读器动作
+                val readerContribTick = rememberContributionTick(ContributionSlots.READER_ACTIONS)
+                val readerContribs = remember(readerContribTick) {
+                    AuraKernel.contributions.contributions(ContributionSlots.READER_ACTIONS)
+                }
+                if (readerContribs.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        val readerHost = remember { AndroidPluginHost(context.applicationContext) }
+                        val readerScope = rememberCoroutineScope()
+                        readerContribs.forEach { contribution ->
+                            val actionTitle = contribution.payload["title"]?.jsonPrimitive?.contentOrNull
+                                .orEmpty().ifBlank { contribution.id }
+                            Surface(
+                                onClick = {
+                                    readerScope.launch {
+                                        val loaded = withContext(Dispatchers.Default) {
+                                            readerHost.loadScriptPlugin(contribution.pluginId)
+                                        } ?: return@launch
+                                        val payload = org.json.JSONObject()
+                                            .put("comicId", comic.id)
+                                            .put("comicTitle", comic.title)
+                                            .put("chapterId", chapterSummary.id)
+                                            .put("source", comic.source.name)
+                                            .toString()
+                                        val actionBridge = ScriptPluginHostBridge(
+                                            appContext = context.applicationContext,
+                                            pluginId = contribution.pluginId,
+                                            permissions = loaded.manifest.permissions,
+                                            sink = { line -> readerHost.appendScriptLog(contribution.pluginId, line) },
+                                        )
+                                        withContext(Dispatchers.Default) {
+                                            AuraScriptRuntime.invoke(
+                                                loaded.script,
+                                                actionBridge,
+                                                contribution.id,
+                                                payload,
+                                            )
+                                        }
+                                    }
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                color = Color(0x33FFF4EA),
+                            ) {
+                                Text(
+                                    text = actionTitle,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    color = Color(0xFFFFF3EA),
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
+                            }
+                        }
+                    }
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,

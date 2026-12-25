@@ -89,6 +89,7 @@ object PluginKernelBridge {
                 "detailModules" -> ContributionSlots.DETAIL_MODULES
                 "readerActions" -> ContributionSlots.READER_ACTIONS
                 "settingsSections" -> ContributionSlots.SETTINGS_SECTIONS
+                "dockEntries" -> ContributionSlots.DOCK_ENTRIES
                 else -> null
             } ?: return@forEach
             (value as? JsonArray)?.forEach { element ->
@@ -105,6 +106,7 @@ object PluginKernelBridge {
     }
 
     suspend fun unmountPlugin(pluginId: String) {
+        PluginSessionManager.release(pluginId)
         fibers.remove(pluginId)?.let { fiber ->
             AuraKernel.root.unmount(fiber)
         }
@@ -120,6 +122,108 @@ fun rememberContributionTick(slot: String): Int {
         onDispose { effect.dispose() }
     }
     return tick
+}
+
+
+/** 每个启用插件一个共享脚本会话：首页区块/详情模块/设置区块共用。 */
+object PluginSessionManager {
+    private val sessions = ConcurrentHashMap<String, AuraScriptRuntime.ScriptSession>()
+
+    suspend fun sessionFor(
+        host: AndroidPluginHost,
+        context: Context,
+        pluginId: String,
+    ): AuraScriptRuntime.ScriptSession? {
+        sessions[pluginId]?.let { return it }
+        val loaded = withContext(Dispatchers.Default) { host.loadScriptPlugin(pluginId) } ?: return null
+        val bridge = ScriptPluginHostBridge(
+            appContext = context.applicationContext,
+            pluginId = pluginId,
+            permissions = loaded.manifest.permissions,
+            sink = { line -> host.appendScriptLog(pluginId, line) },
+            historyProvider = {
+                val store = AndroidLocalLibraryStore(context.applicationContext)
+                JsonArray(
+                    store.history().take(50).map { entry ->
+                        buildJsonObject {
+                            put("comicId", entry.comicId)
+                            put("title", entry.comicTitle.orEmpty())
+                            put("source", entry.source.name)
+                            put("chapterId", entry.chapterId.orEmpty())
+                            put("pageIndex", entry.pageIndex)
+                            put("updatedAt", entry.updatedAtEpochMillis)
+                        }
+                    },
+                ).toString()
+            },
+        )
+        val created = AuraScriptRuntime.ScriptSession(loaded.script, bridge)
+        withContext(Dispatchers.Default) { created.start() }
+        sessions[pluginId] = created
+        return created
+    }
+
+    fun release(pluginId: String) {
+        sessions.remove(pluginId)?.close()
+    }
+}
+
+/**
+ * 内容型贡献块渲染器：插件往首页/详情/设置贡献的声明式区块。
+ * 脚本约定：block_<id>() 或 renderBlock(slot, id) 返回组件树；onEvent(action) 处理事件。
+ */
+@Composable
+fun PluginContributionBlock(
+    pluginId: String,
+    slot: String,
+    blockId: String,
+    host: AndroidPluginHost,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var tree by remember(pluginId, blockId) { mutableStateOf<JsonObject?>(null) }
+    var sessionHolder by remember(pluginId) { mutableStateOf<AuraScriptRuntime.ScriptSession?>(null) }
+
+    fun render(activeSession: AuraScriptRuntime.ScriptSession) {
+        val jsonText = activeSession.callJson("block_$blockId", null)
+            ?: activeSession.callJson("renderBlock", "$slot/$blockId")
+        tree = jsonText?.let {
+            runCatching { Json.parseToJsonElement(it) as? JsonObject }.getOrNull()
+        }
+    }
+
+    DisposableEffect(pluginId, blockId) {
+        val job = scope.launch {
+            val activeSession = PluginSessionManager.sessionFor(host, context.applicationContext, pluginId)
+                ?: return@launch
+            withContext(Dispatchers.Default) { render(activeSession) }
+            sessionHolder = activeSession
+        }
+        onDispose { job.cancel() }
+    }
+
+    tree?.let { currentTree ->
+        androidx.compose.material3.Surface(
+            modifier = modifier.fillMaxWidth(),
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+        ) {
+            Box(modifier = Modifier.padding(14.dp)) {
+                DeclarativeRenderer.Render(currentTree) { action, payload ->
+                    val activeSession = sessionHolder ?: return@Render
+                    scope.launch {
+                        withContext(Dispatchers.Default) {
+                            activeSession.callJson("onEvent", action)
+                            if (!action.startsWith("input:") && !action.startsWith("switch:")) {
+                                render(activeSession)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 /** 插件页面宿主：创建脚本会话，渲染声明式组件树，事件回传到脚本。 */

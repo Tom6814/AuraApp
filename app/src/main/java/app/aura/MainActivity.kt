@@ -944,6 +944,28 @@ private fun HomeScreen(
                         label = { Text(tab.label) },
                     )
                 }
+                // 贡献点插槽：dock 栏插件项——插件页面可直接进底栏
+                val dockContribTick = rememberContributionTick(ContributionSlots.DOCK_ENTRIES)
+                val dockEntries = remember(dockContribTick) {
+                    AuraKernel.contributions.contributions(ContributionSlots.DOCK_ENTRIES)
+                }
+                dockEntries.forEach { entry ->
+                    val dockTitle = entry.payload["title"]?.jsonPrimitive?.contentOrNull.orEmpty().ifBlank { entry.id }
+                    val dockPage = entry.payload["page"]?.jsonPrimitive?.contentOrNull.orEmpty().ifBlank { entry.id }
+                    NavigationBarItem(
+                        selected = pluginPageTarget?.let { it.pluginId == entry.pluginId && it.pageId == dockPage } == true,
+                        onClick = {
+                            pluginPageTarget = PluginPageTarget(entry.pluginId, dockPage, dockTitle)
+                        },
+                        icon = {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_nav_plugin),
+                                contentDescription = dockTitle,
+                            )
+                        },
+                        label = { Text(dockTitle, maxLines = 1) },
+                    )
+                }
                 NavigationBarItem(
                     selected = selectedTab == HomeTab.Plugins || selectedTab == HomeTab.Settings || selectedTab == HomeTab.Ai,
                     onClick = { moreOpen = true },
@@ -1276,6 +1298,34 @@ private fun SettingsScreen(
         AiSettingsSection(modifier = Modifier.padding(top = 28.dp))
         LayoutSettingsSection(modifier = Modifier.padding(top = 28.dp))
         CrashReportSection(modifier = Modifier.padding(top = 28.dp))
+        // 贡献点插槽：脚本插件的设置区块
+        val settingsContribTick = rememberContributionTick(ContributionSlots.SETTINGS_SECTIONS)
+        val settingsContribs = remember(settingsContribTick) {
+            AuraKernel.contributions.contributions(ContributionSlots.SETTINGS_SECTIONS)
+        }
+        if (settingsContribs.isNotEmpty()) {
+            val settingsContext = LocalContext.current
+            val settingsHost = remember { AndroidPluginHost(settingsContext.applicationContext) }
+            settingsContribs.forEach { contribution ->
+                val sectionTitle = contribution.payload["title"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                Column(modifier = Modifier.padding(top = 28.dp).fillMaxWidth()) {
+                    if (sectionTitle.isNotBlank()) {
+                        Text(
+                            text = sectionTitle,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                    }
+                    PluginContributionBlock(
+                        pluginId = contribution.pluginId,
+                        slot = contribution.slot,
+                        blockId = contribution.id,
+                        host = settingsHost,
+                    )
+                }
+            }
+        }
     }
 }
 
