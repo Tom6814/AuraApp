@@ -1,5 +1,6 @@
 package app.aura
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -95,6 +96,39 @@ fun AiChatScreen(
     }
 
     Column(modifier = modifier.fillMaxSize().imePadding()) {
+        // LivLiv 看板娘：AI 的具象化身，呼吸眨眼跟随视线，回话时动嘴
+        var mascotVisible by remember { mutableStateOf(true) }
+        if (mascotVisible) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(
+                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                        indication = null,
+                    ) {
+                        // 点她会随机做个小动作
+                        val acts = listOf("nod", "shake", "wave")
+                        LivlivMascotController.act(acts.random())
+                    },
+            ) {
+                LivlivMascotView(
+                    heightDp = 190,
+                    backgroundColorInt = android.graphics.Color.rgb(
+                        (MaterialTheme.colorScheme.surface.red * 255).toInt(),
+                        (MaterialTheme.colorScheme.surface.green * 255).toInt(),
+                        (MaterialTheme.colorScheme.surface.blue * 255).toInt(),
+                    ),
+                )
+                Text(
+                    text = "角色：LivLiv（livliv.ai）",
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(4.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                )
+            }
+        }
         LazyColumn(
             state = listState,
             modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -241,6 +275,18 @@ fun AiChatScreen(
                             }
                             patches.forEach { AiPatchStore.add(context, it) }
                             entries += ChatEntry(role = "assistant", text = plain, patches = patches)
+                            // 看板娘"说话"：嘴型按节奏张合，时长随文本长度
+                            launch {
+                                val durationMs = (plain.length * 45L).coerceIn(1200L, 4000L)
+                                val start = System.currentTimeMillis()
+                                while (System.currentTimeMillis() - start < durationMs) {
+                                    val phase = (System.currentTimeMillis() - start) / 90.0
+                                    val level = (kotlin.math.sin(phase) * 0.5 + 0.5).toFloat() * 0.85f
+                                    LivlivMascotController.speak(level)
+                                    kotlinx.coroutines.delay(45)
+                                }
+                                LivlivMascotController.stopSpeak()
+                            }
                             if (entries.size > 1) listState.animateScrollToItem(entries.size - 1)
                         } catch (exception: Exception) {
                             error = exception.message ?: "AI 请求失败"

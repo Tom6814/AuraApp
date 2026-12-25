@@ -40,6 +40,7 @@ android {
 
 dependencies {
     implementation("com.dylibso.chicory:runtime:1.3.0")
+    implementation("androidx.webkit:webkit:1.12.1")
     implementation(project(":core:domain"))
     implementation(project(":core:provider-aura"))
     implementation(project(":core:provider-local"))
