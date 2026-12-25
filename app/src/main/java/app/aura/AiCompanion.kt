@@ -42,6 +42,13 @@ object AiSettings {
 
     fun configured(context: Context): Boolean = !apiKey(context).isNullOrBlank()
 
+    fun nativeToolsEnabled(context: Context): Boolean =
+        prefs(context).getBoolean("native_tools", true)
+
+    fun setNativeToolsEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean("native_tools", enabled).apply()
+    }
+
     fun save(context: Context, endpoint: String, model: String, apiKey: String?) {
         prefs(context).edit()
             .putString("endpoint", endpoint.trim().ifBlank { DEFAULT_ENDPOINT })
@@ -105,6 +112,82 @@ object AiToolParser {
     }
 }
 
+object AiToolSchemas {
+    private fun colorProps(): String = "\"surface\",\"background\",\"surfaceVariant\",\"onPrimary\",\"secondary\",\"secondaryContainer\""
+
+    fun build(): JsonArray {
+        return JsonArray(listOf(
+            functionSchema(
+                name = "write_theme",
+                description = "生成一个皮肤补丁：修改 App 的配色。用户确认后实时生效。",
+                properties = """
+                    "summary": {"type": "string", "description": "给用户看的通俗说明，一句话"},
+                    "name": {"type": "string", "description": "皮肤名称"},
+                    "primary": {"type": "string", "description": "主色 #RRGGBB"},
+                    "light": {"type": "object", "description": "浅色模式覆盖，可选键 surface/background/surfaceVariant/onPrimary/secondary/secondaryContainer，值 #RRGGBB"},
+                    "dark": {"type": "object", "description": "深色模式覆盖，键同 light"}
+                """,
+                required = listOf("summary", "name", "primary"),
+            ),
+            functionSchema(
+                name = "write_layout",
+                description = "生成一个布局补丁：隐藏或恢复首页区块、开关详情页简介和评论区。首页区块标题必须逐字使用系统提示词里给出的真实区块标题。",
+                properties = """
+                    "summary": {"type": "string", "description": "给用户看的通俗说明，一句话"},
+                    "hideHomeSections": {"type": "array", "items": {"type": "string"}, "description": "要隐藏的首页区块标题"},
+                    "showHomeSections": {"type": "array", "items": {"type": "string"}, "description": "要恢复显示的首页区块标题"},
+                    "hideDescription": {"type": "boolean", "description": "是否隐藏详情页简介"},
+                    "hideComments": {"type": "boolean", "description": "是否隐藏详情页评论区"}
+                """,
+                required = listOf("summary"),
+            ),
+            functionSchema(
+                name = "write_plugin",
+                description = "生成一个沙箱 JS 脚本插件。脚本运行在 ES5 沙箱，全局只有 aura 对象：aura.log(文本) 写日志、aura.notify(标题,内容) 发系统通知（需 needNotification=true）、aura.setPref(key,value)/aura.getPref(key) 私有存储。脚本无网络无 Java 访问。actions 里每个 id 必须在脚本中定义同名全局函数 function 动作id()（或统一用 function onAction(action) 分支处理）。",
+                properties = """
+                    "summary": {"type": "string", "description": "给用户看的通俗说明，一句话"},
+                    "id": {"type": "string", "description": "插件 id，小写字母数字点横线"},
+                    "name": {"type": "string"},
+                    "description": {"type": "string"},
+                    "needNotification": {"type": "boolean"},
+                    "actions": {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "string"}, "title": {"type": "string"}}, "required": ["id", "title"]}, "description": "动作按钮列表，至少一个"},
+                    "script": {"type": "string", "description": "ES5 JavaScript 源码"}
+                """,
+                required = listOf("summary", "id", "name", "actions", "script"),
+            ),
+        ))
+    }
+
+    private fun functionSchema(
+        name: String,
+        description: String,
+        properties: String,
+        required: List<String>,
+    ): JsonObject {
+        val requiredJson = required.joinToString(",") { "\"$it\"" }
+        return Json.parseToJsonElement(
+            """{
+                "type": "function",
+                "function": {
+                    "name": "$name",
+                    "description": ${JsonPrimitive(description)},
+                    "parameters": {
+                        "type": "object",
+                        "properties": { $properties },
+                        "required": [ $requiredJson ]
+                    }
+                }
+            }"""
+        ).jsonObject
+    }
+}
+
+data class AiResponse(
+    val content: String,
+    val toolCalls: List<AiToolCall>,
+    val usedNativeTools: Boolean,
+)
+
 class AiClient(private val context: Context) {
     private val client = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
@@ -112,8 +195,26 @@ class AiClient(private val context: Context) {
         .build()
     private val json = Json { ignoreUnknownKeys = true }
 
-    suspend fun chat(history: List<AiChatMessage>, systemPrompt: String): String = withContext(Dispatchers.IO) {
+    suspend fun chat(history: List<AiChatMessage>, systemPrompt: String): AiResponse = withContext(Dispatchers.IO) {
         val key = AiSettings.apiKey(context) ?: error("请先在设置里配置 AI 助手的 API Key")
+        val useTools = AiSettings.nativeToolsEnabled(context)
+        if (useTools) {
+            val attempt = runCatching { request(history, systemPrompt, key, withTools = true) }
+            attempt.getOrNull()?.let { return@withContext it.copy(usedNativeTools = true) }
+            val failure = attempt.exceptionOrNull()
+            // 部分兼容接口不支持 tools 参数：400/422 时回退 prompt 模式重试一次
+            val retriable = failure?.message?.let { it.contains("HTTP 4") } == true
+            if (!retriable && failure != null) throw failure
+        }
+        request(history, systemPrompt, key, withTools = false).copy(usedNativeTools = false)
+    }
+
+    private fun request(
+        history: List<AiChatMessage>,
+        systemPrompt: String,
+        key: String,
+        withTools: Boolean,
+    ): AiResponse {
         val payload = buildJsonObject {
             put("model", AiSettings.model(context))
             putJsonArray("messages") {
@@ -129,6 +230,9 @@ class AiClient(private val context: Context) {
                 }
             }
             put("temperature", 0.4)
+            if (withTools) {
+                put("tools", AiToolSchemas.build())
+            }
         }.toString()
         val request = Request.Builder()
             .url("${AiSettings.endpoint(context)}/chat/completions")
@@ -136,7 +240,7 @@ class AiClient(private val context: Context) {
             .header("Content-Type", "application/json")
             .post(payload.toRequestBody("application/json".toMediaType()))
             .build()
-        client.newCall(request).execute().use { response ->
+        return client.newCall(request).execute().use { response ->
             val body = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
                 error("AI 服务返回 HTTP ${response.code}：${body.take(200)}")
@@ -145,7 +249,22 @@ class AiClient(private val context: Context) {
             val choices = root["choices"] as? JsonArray ?: error("AI 响应缺少 choices")
             val first = choices.firstOrNull() as? JsonObject ?: error("AI 响应为空")
             val message = first["message"] as? JsonObject ?: error("AI 响应缺少 message")
-            message["content"]?.jsonPrimitive?.contentOrNull ?: error("AI 响应内容为空")
+            val content = message["content"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val calls = mutableListOf<AiToolCall>()
+            (message["tool_calls"] as? JsonArray)?.forEach { element ->
+                val obj = element as? JsonObject ?: return@forEach
+                val function = obj["function"] as? JsonObject ?: return@forEach
+                val name = function["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                if (name !in setOf("write_theme", "write_layout", "write_plugin")) return@forEach
+                val argumentsText = function["arguments"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val args = runCatching {
+                    json.parseToJsonElement(argumentsText).jsonObject
+                }.getOrNull() ?: return@forEach
+                val summary = args["summary"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                calls += AiToolCall(tool = name, summary = summary, args = args)
+            }
+            if (content.isBlank() && calls.isEmpty()) error("AI 响应内容为空")
+            AiResponse(content = content, toolCalls = calls, usedNativeTools = withTools)
         }
     }
 }
@@ -168,6 +287,7 @@ object AiSystemPrompt {
 
 # 工具使用规则
 - 只有当用户明确要求修改界面/皮肤/布局/写插件时，才输出工具补丁。普通聊天不要输出。
+- 如果当前环境提供了原生工具（write_theme/write_layout/write_plugin），优先直接调用工具；没有工具可用时才用 ```json 代码块格式输出。
 - 每个补丁放在独立 ```json 代码块中，格式：
 {"tool": "write_theme|write_layout|write_plugin", "summary": "给用户看的通俗说明", "args": {...}}
 - 可以同时输出多个补丁。补丁之外的文字正常用中文回复。

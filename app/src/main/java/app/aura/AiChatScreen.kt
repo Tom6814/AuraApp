@@ -220,9 +220,16 @@ fun AiChatScreen(
                         error = null
                         try {
                             val history = entries.map { AiChatMessage(role = it.role, content = it.text) }
-                            val raw = AiClient(context).chat(history, AiSystemPrompt.build(context))
-                            val (plain, calls) = AiToolParser.parse(raw)
-                            val patches = calls.map { call ->
+                            val response = AiClient(context).chat(history, AiSystemPrompt.build(context))
+                            val (plainText, promptCalls) = AiToolParser.parse(response.content)
+                            // 原生 tool_calls 优先；prompt JSON 块作为补充，两者去重
+                            val allCalls = (response.toolCalls + promptCalls).distinctBy { call ->
+                                call.tool + call.args.toString().hashCode()
+                            }
+                            val plain = plainText.ifBlank {
+                                if (response.content.isNotBlank() && promptCalls.isEmpty()) response.content else plainText
+                            }
+                            val patches = allCalls.map { call ->
                                 AiPatch(
                                     id = UUID.randomUUID().toString().take(8),
                                     tool = call.tool,

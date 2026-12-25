@@ -1216,6 +1216,7 @@ private fun AiSettingsSection(modifier: Modifier = Modifier) {
     var model by remember { mutableStateOf(AiSettings.model(context)) }
     var apiKey by remember { mutableStateOf(AiSettings.apiKey(context).orEmpty()) }
     var saved by remember { mutableStateOf(false) }
+    var nativeTools by remember { mutableStateOf(AiSettings.nativeToolsEnabled(context)) }
     Column(modifier = modifier.fillMaxWidth()) {
         Text(
             text = "AI 助手",
@@ -1249,6 +1250,25 @@ private fun AiSettingsSection(modifier: Modifier = Modifier) {
             label = { Text("API Key") },
             singleLine = true,
         )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "原生工具调用（模型支持时更稳定）",
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Switch(
+                checked = nativeTools,
+                onCheckedChange = {
+                    nativeTools = it
+                    AiSettings.setNativeToolsEnabled(context, it)
+                },
+            )
+        }
         Row(
             modifier = Modifier.padding(top = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
