@@ -292,7 +292,7 @@ private fun CatalogBrowseScreen(
             LayoutConfig.recordHomeSections(layoutContext, state.homeSections.map { it.title })
         } catch (exception: Exception) {
             state.homeSections = emptyList()
-            state.homeError = exception.message ?: "首页暂时加载失败"
+            state.homeError = friendlyLoadError(exception, "首页暂时加载失败")
         } finally {
             state.homeLoading = false
         }
@@ -440,6 +440,16 @@ private fun CatalogBrowseScreen(
     }
 }
 
+private fun friendlyLoadError(exception: Throwable, fallback: String): String {
+    val raw = exception.message.orEmpty()
+    return when {
+        raw.contains("timeout", ignoreCase = true) -> "网络超时，请检查网络后重试"
+        raw.contains("Unable to resolve host", ignoreCase = true) || raw.contains("UnknownHost", ignoreCase = true) -> "网络连接失败，请检查网络"
+        raw.contains("401") || raw.contains("403") -> "需要登录或登录已过期"
+        else -> fallback
+    }
+}
+
 @Composable
 private fun CatalogSearchScreen(
     providers: ClientProviderBundle,
@@ -492,7 +502,7 @@ private fun CatalogSearchScreen(
                 state.page = page
                 state.hasMore = result.hasMore || novelResult?.hasMore == true
             } catch (exception: Exception) {
-                state.error = exception.message ?: "搜索失败"
+                state.error = friendlyLoadError(exception, "搜索失败，请重试")
                 if (!loadMore) {
                     state.results = emptyList()
                     state.novelResults = emptyList()
@@ -1338,7 +1348,7 @@ private fun ComicDetailScreen(
             favorite = loadedDetail.isFavorite ?: false
             favoriteReady = loadedDetail.isFavorite != null
         } catch (exception: Exception) {
-            error = exception.message ?: "详情加载失败"
+            error = friendlyLoadError(exception, "详情加载失败，下拉或重进试试")
         } finally {
             loading = false
         }
@@ -1843,7 +1853,7 @@ private fun ComicReaderScreen(
         try {
             chapter = providers.catalog.chapter(comic.source, chapterSummary.id)
         } catch (exception: Exception) {
-            error = exception.message ?: "章节加载失败"
+            error = friendlyLoadError(exception, "章节加载失败，请重试")
         } finally {
             loading = false
         }

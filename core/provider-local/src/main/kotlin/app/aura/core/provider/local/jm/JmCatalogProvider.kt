@@ -108,7 +108,7 @@ class JmCatalogProvider(
         }
         return ComicDetail(
             summary = summary,
-            description = root.string("description").ifBlank { null }.takeUnless { it?.startsWith("RGDESCTOKEN") == true },
+            description = root.string("description").replace(Regex("RGDESCTOKEN\\d*"), "").trim().ifBlank { null },
             chapters = chapters,
             isFavorite = root.boolean("is_favorite"),
         )

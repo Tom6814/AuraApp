@@ -58,7 +58,7 @@ class JmNovelProvider(
                 author = summary.author ?: root.author("author").ifBlank { null },
                 coverUrl = summary.coverUrl ?: novelCover(id),
             ),
-            description = root.string("description").ifBlank { null }.takeUnless { it?.startsWith("RGDESCTOKEN") == true },
+            description = root.string("description").replace(Regex("RGDESCTOKEN\\d*"), "").trim().ifBlank { null },
             chapters = chapters,
         )
     }
