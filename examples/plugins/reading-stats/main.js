@@ -88,3 +88,21 @@ function mark_reading(payload) {
 function onAction(action, payload) {
     if (action === 'mark_reading') { mark_reading(payload); }
 }
+// 页面整页替换演示：顶替内建漫画详情页（卸载插件即恢复原版）
+function override_detail(contextJson) {
+    var comic = {};
+    try { comic = JSON.parse(contextJson || '{}'); } catch (e) {}
+    var note = aura.getPref('detail-note') || '';
+    return { type: 'column', spacing: 8, children: [
+        { type: 'text', text: '插件替换的详情页', style: 'labelSmall' },
+        { type: 'image', url: comic.coverUrl || '', height: 220 },
+        { type: 'text', text: comic.title || '未知作品', style: 'titleLarge' },
+        { type: 'text', text: comic.author || '', style: 'bodyMedium' },
+        { type: 'text', text: '来源：' + (comic.source || ''), style: 'labelSmall' },
+        { type: 'divider' },
+        { type: 'input', key: 'note', hint: '给这部作品写点笔记…', value: note },
+        { type: 'button', title: '保存笔记', action: 'save-note', fill: true },
+        { type: 'text', text: '这是演示插件替换的极简详情页。禁用或卸载「阅读统计」插件即可恢复内建详情页。', style: 'bodySmall' }
+    ]};
+}
+

@@ -201,6 +201,24 @@ object AuraScriptRuntime {
             json?.toString()
         }
 
+        /** 双参版本：onEvent(action, payload) 这类契约用。 */
+        fun callJson2(functionName: String, arg1: String?, arg2: String?): String? = runOnThread {
+            val context = cx ?: return@runOnThread null
+            val scopeObj = scope ?: return@runOnThread null
+            val candidate = ScriptableObject.getProperty(scopeObj, functionName)
+            if (candidate !is Function) return@runOnThread null
+            val result = candidate.call(context, scopeObj, scopeObj, arrayOf(arg1, arg2))
+            ScriptableObject.putProperty(scopeObj, "__page_result", result)
+            val json = context.evaluateString(
+                scopeObj,
+                "JSON.stringify(typeof __page_result === 'undefined' ? null : __page_result)",
+                "stringify.js",
+                1,
+                null,
+            )
+            json?.toString()
+        }
+
         fun hasFunction(functionName: String): Boolean = runOnThread {
             val scopeObj = scope ?: return@runOnThread false
             ScriptableObject.getProperty(scopeObj, functionName) is Function

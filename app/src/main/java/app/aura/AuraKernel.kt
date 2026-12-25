@@ -15,6 +15,7 @@ import kotlinx.coroutines.sync.withLock
 object AuraKernel {
     val root = AuraContext()
     val contributions = ContributionRegistry()
+    val pageOverrides = app.aura.core.kernel.PageOverrideRegistry()
 
     private val initMutex = Mutex()
     private var initialized = false

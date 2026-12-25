@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -24,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.serialization.json.JsonArray
@@ -38,6 +40,27 @@ import kotlinx.serialization.json.jsonPrimitive
  * 受控组件集是安全边界的一部分——年龄确认、权限提示等关键元素不在其中。
  */
 object DeclarativeRenderer {
+    @Composable
+    private fun ImageBlock(node: JsonObject) {
+        val context = androidx.compose.ui.platform.LocalContext.current
+        val loader = remember(context) { auraImageLoader(context.applicationContext) }
+        val url = node.str("url")
+        if (url.isBlank()) return
+        val width = node.num("width")
+        val height = node.num("height")
+        coil.compose.AsyncImage(
+            model = coverImageRequest(url),
+            imageLoader = loader,
+            contentDescription = node.str("alt"),
+            modifier = Modifier
+                .then(if (width != null) Modifier.width(width.dp) else Modifier.fillMaxWidth())
+                .then(if (height != null) Modifier.height(height.dp) else Modifier)
+                .clip(RoundedCornerShape(12.dp)),
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+        )
+    }
+
+
 
     @Composable
     fun Render(node: JsonObject, onEvent: (String, String?) -> Unit) {
@@ -53,6 +76,7 @@ object DeclarativeRenderer {
             "spacer" -> Spacer(modifier = Modifier.height((node.num("height") ?: 12).dp))
             "progress" -> CircularProgressIndicator(modifier = Modifier.padding(8.dp))
             "card" -> CardBlock(node, onEvent)
+            "image" -> ImageBlock(node)
             else -> Text(
                 text = "未知组件：${node.str("type")}",
                 color = MaterialTheme.colorScheme.error,

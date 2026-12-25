@@ -9,6 +9,12 @@
     "SystemNotifications"
   ],
   "contributes": {
+    "pageOverrides": [
+      {
+        "page": "detail",
+        "order": 100
+      }
+    ],
     "pages": [
       {
         "id": "stats",

@@ -1382,7 +1382,37 @@ private fun ComicDetailScreen(
 
     Column(modifier = modifier.fillMaxSize()) {
         DetailTopBar(title = comic.title, onBack = onBack)
-        when {
+        // 页面整页替换：插件注册 detail override 时顶替内建实现，卸载自动恢复
+        val overrideTick = rememberPageOverrideTick()
+        val overridePlugin = remember(overrideTick) {
+            AuraKernel.pageOverrides.activeOverride("detail") as? String
+        }
+        if (overridePlugin != null) {
+            val overrideContext = LocalContext.current
+            val overrideHost = remember(overrideContext) { AndroidPluginHost(overrideContext.applicationContext) }
+            val contextJson = remember(comic.id) {
+                org.json.JSONObject()
+                    .put("id", comic.id)
+                    .put("title", comic.title)
+                    .put("author", comic.author.orEmpty())
+                    .put("coverUrl", comic.coverUrl.orEmpty())
+                    .put("source", comic.source.name)
+                    .toString()
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(detailScrollState)
+                    .padding(horizontal = 16.dp),
+            ) {
+                PluginOverrideScreen(
+                    pluginId = overridePlugin,
+                    pageKey = "detail",
+                    contextJson = contextJson,
+                    host = overrideHost,
+                )
+            }
+        } else when {
             loading -> LoadingBlock(modifier = Modifier.fillMaxSize())
             error != null -> EmptyBlock(
                 title = "详情暂时打不开",

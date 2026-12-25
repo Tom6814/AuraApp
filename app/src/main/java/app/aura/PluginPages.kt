@@ -83,7 +83,18 @@ object PluginKernelBridge {
     }
 
     private suspend fun registerContributions(ctx: PluginContext, contributes: JsonObject, pluginId: String) {
+        // 页面整页替换：{pageOverrides:[{page:"detail",order:100}]}
+        (contributes["pageOverrides"] as? JsonArray)?.forEach { element ->
+            val obj = element as? JsonObject ?: return@forEach
+            val pageKey = obj["page"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            if (pageKey.isBlank()) return@forEach
+            val order = obj["order"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 100
+            ctx.record(
+                AuraKernel.pageOverrides.register(null, pageKey, pluginId, pluginId, order),
+            )
+        }
         contributes.forEach { (slotKey, value) ->
+            if (slotKey == "pageOverrides") return@forEach
             val slot = when (slotKey) {
                 "pages" -> ContributionSlots.PAGES
                 "menuEntries" -> ContributionSlots.MENU_ENTRIES
@@ -226,7 +237,7 @@ fun PluginContributionBlock(
                     val activeSession = sessionHolder ?: return@Render
                     scope.launch {
                         withContext(Dispatchers.Default) {
-                            activeSession.callJson("onEvent", action)
+                            activeSession.callJson2("onEvent", action, payload)
                             if (!action.startsWith("input:") && !action.startsWith("switch:")) {
                                 render(activeSession)
                             }
@@ -355,7 +366,7 @@ fun PluginPageScreen(
                             val activeSession = session.value ?: return@Render
                             scope.launch {
                                 withContext(Dispatchers.Default) {
-                                    activeSession.callJson("onEvent", action)
+                                    activeSession.callJson2("onEvent", action, payload)
                                     if (!action.startsWith("input:") && !action.startsWith("switch:")) {
                                         renderPage(activeSession)
                                     }
@@ -413,4 +424,71 @@ internal fun catalogHomeJson(provider: app.aura.core.domain.ClientProviderBundle
             }
         },
     ).toString()
+}
+
+/** 页面替换监听：override 注册/撤销时触发重组。 */
+@Composable
+fun rememberPageOverrideTick(): Int {
+    var tick by remember { mutableIntStateOf(0) }
+    DisposableEffect(Unit) {
+        val effect = AuraKernel.pageOverrides.addListener { tick++ }
+        onDispose { effect.dispose() }
+    }
+    return tick
+}
+
+/**
+ * 页面替换宿主：插件顶替内建页面时，用脚本会话渲染它的声明式实现。
+ * 脚本侧契约：override_<pageKey>(contextJson) 返回组件树；事件走 onEvent。
+ */
+@Composable
+fun PluginOverrideScreen(
+    pluginId: String,
+    pageKey: String,
+    contextJson: String,
+    host: AndroidPluginHost,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var tree by remember(pluginId, pageKey) { mutableStateOf<JsonObject?>(null) }
+    var sessionHolder by remember(pluginId) { mutableStateOf<AuraScriptRuntime.ScriptSession?>(null) }
+
+    fun render(activeSession: AuraScriptRuntime.ScriptSession) {
+        val fnId = pageKey.replace(Regex("[^A-Za-z0-9_]"), "_")
+        val jsonText = activeSession.callJson("override_$fnId", contextJson)
+        tree = jsonText?.let {
+            runCatching { Json.parseToJsonElement(it) as? JsonObject }.getOrNull()
+        }
+    }
+
+    DisposableEffect(pluginId, pageKey) {
+        val job = scope.launch {
+            val activeSession = PluginSessionManager.sessionFor(host, context.applicationContext, pluginId)
+                ?: return@launch
+            withContext(Dispatchers.Default) { render(activeSession) }
+            sessionHolder = activeSession
+        }
+        onDispose { job.cancel() }
+    }
+
+    Box(modifier = modifier.fillMaxWidth()) {
+        tree?.let { currentTree ->
+            DeclarativeRenderer.Render(currentTree) { action, payload ->
+                val activeSession = sessionHolder ?: return@Render
+                scope.launch {
+                    withContext(Dispatchers.Default) {
+                        activeSession.callJson2("onEvent", action, payload)
+                        if (!action.startsWith("input:") && !action.startsWith("switch:")) {
+                            render(activeSession)
+                        }
+                    }
+                }
+            }
+        } ?: run {
+            androidx.compose.material3.CircularProgressIndicator(
+                modifier = Modifier.padding(24.dp),
+            )
+        }
+    }
 }
