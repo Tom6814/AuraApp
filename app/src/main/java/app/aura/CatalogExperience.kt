@@ -758,7 +758,7 @@ private fun ComicResultCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = comic.author ?: comic.tags.take(2).joinToString(" · ").ifBlank { "详情" },
+                    text = comic.author ?: comic.tags.take(2).joinToString(" · "),
                     modifier = Modifier.padding(top = 5.dp),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

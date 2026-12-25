@@ -10,7 +10,7 @@ android {
 
     defaultConfig {
         applicationId = "app.aura"
-        minSdk = 24
+        minSdk = 26
         targetSdk = 35
         versionCode = 10
         versionName = "0.8.0-alpha.1"
@@ -39,6 +39,7 @@ android {
 }
 
 dependencies {
+    implementation("com.dylibso.chicory:runtime:1.3.0")
     implementation(project(":core:domain"))
     implementation(project(":core:provider-aura"))
     implementation(project(":core:provider-local"))

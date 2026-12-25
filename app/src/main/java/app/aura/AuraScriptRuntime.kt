@@ -46,6 +46,12 @@ object AuraScriptRuntime {
 
         /** 目录服务：首页推荐。参数 JSON {source}，返回区块 JSON。默认空。 */
         fun catalogHome(payload: String): String = "[]"
+
+        /** 加载 WASM 模块（base64）。返回 null 成功，否则错误信息。 */
+        fun wasmLoad(key: String, base64: String): String? = "宿主不支持 WASM"
+
+        /** 调用 WASM 导出函数。参数 JSON {key,fn,args:[int]}，返回数值字符串。 */
+        fun wasmCall(payload: String): String = "0"
     }
 
     sealed interface InvokeResult {
@@ -90,6 +96,14 @@ object AuraScriptRuntime {
             catalogSearch: function(source, query, page) {
                 var raw = _host_call('catalogSearch', JSON.stringify({source: source, query: query, page: page || 1}));
                 try { return JSON.parse(raw || '[]'); } catch (e) { return []; }
+            },
+            wasmLoad: function(key, base64) {
+                var result = _host_call('wasmLoad', JSON.stringify({key: key, base64: base64}));
+                if (result !== null && result !== undefined && result !== '' && result !== 'ok') { throw new Error(String(result)); }
+            },
+            wasmCall: function(key, fn, args) {
+                var raw = _host_call('wasmCall', JSON.stringify({key: key, fn: fn, args: args || []}));
+                return Number(raw || 0);
             },
             catalogHome: function(source) {
                 var raw = _host_call('catalogHome', JSON.stringify({source: source}));
@@ -238,6 +252,11 @@ object AuraScriptRuntime {
             "history" -> bridge.history()
             "httpGet" -> bridge.httpGet(payload.orEmpty())
             "openPage" -> bridge.openPage(payload.orEmpty())
+            "wasmLoad" -> {
+                val json = org.json.JSONObject(payload ?: "{}")
+                bridge.wasmLoad(json.optString("key"), json.optString("base64"))
+            }
+            "wasmCall" -> bridge.wasmCall(payload.orEmpty())
             "catalogSearch" -> bridge.catalogSearch(payload.orEmpty())
             "catalogHome" -> bridge.catalogHome(payload.orEmpty())
             else -> "未知宿主接口：$name"
@@ -272,6 +291,23 @@ class ScriptPluginHostBridge(
         return runCatching {
             kotlinx.coroutines.runBlocking { provider(json.optString("source", "JM")) }
         }.getOrDefault("[]")
+    }
+
+    override fun wasmLoad(key: String, base64: String): String? {
+        return runCatching {
+            val bytes = android.util.Base64.decode(base64, android.util.Base64.DEFAULT)
+            AuraWasmRuntime.load("$pluginId:$key", bytes)
+            null
+        }.getOrElse { it.message ?: "WASM 加载失败" }
+    }
+
+    override fun wasmCall(payload: String): String {
+        val json = org.json.JSONObject(payload)
+        val argsJson = json.optJSONArray("args")
+        val args = LongArray(argsJson?.length() ?: 0) { index -> argsJson?.optLong(index) ?: 0L }
+        return runCatching {
+            AuraWasmRuntime.call("$pluginId:${json.optString("key")}", json.optString("fn"), args).toString()
+        }.getOrElse { "0" }
     }
 
     override fun openPage(pageId: String): String? {
