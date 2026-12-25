@@ -933,6 +933,9 @@ private fun HomeScreen(
                         .padding(horizontal = 24.dp),
                 )
             }
+            if (pluginPageTarget == null && selectedTab != HomeTab.Browse && !moreOpen) {
+                androidx.activity.compose.BackHandler { selectedTab = HomeTab.Browse }
+            }
             pluginPageTarget?.let { target ->
                 androidx.activity.compose.BackHandler { pluginPageTarget = null }
                 PluginPageScreen(
@@ -973,6 +976,7 @@ private fun HomeScreen(
                                 selected = selectedTab == tab,
                                 onClick = {
                                     returnToLibrary = false
+                                    pluginPageTarget = null
                                     selectedTab = tab
                                 },
                                 icon = {
@@ -1025,6 +1029,7 @@ private fun HomeScreen(
             onDismiss = { moreOpen = false },
             onOpenTab = { tab ->
                 moreOpen = false
+                pluginPageTarget = null
                 selectedTab = tab
             },
             onOpenPluginPage = { target ->

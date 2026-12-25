@@ -357,6 +357,29 @@ private fun CatalogBrowseScreen(
             }
         }
 
+        homeContribs.forEach { contribution ->
+            item(span = { GridItemSpan(maxLineSpan) }, key = "home-plugin-${contribution.pluginId}-${contribution.id}") {
+                val title = contribution.payload["title"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                Column {
+                    if (title.isNotBlank()) {
+                        Text(
+                            text = title,
+                            modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    val blockCtx = LocalContext.current
+                    PluginContributionBlock(
+                        pluginId = contribution.pluginId,
+                        slot = contribution.slot,
+                        blockId = contribution.id,
+                        host = remember(blockCtx) { AndroidPluginHost(blockCtx.applicationContext) },
+                    )
+                }
+            }
+        }
+
         when {
             state.homeLoading -> {
                 item(span = { GridItemSpan(maxLineSpan) }) {
@@ -410,28 +433,6 @@ private fun CatalogBrowseScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(420.dp),
-                    )
-                }
-            }
-        }
-        homeContribs.forEach { contribution ->
-            item(span = { GridItemSpan(maxLineSpan) }, key = "home-plugin-${contribution.pluginId}-${contribution.id}") {
-                val title = contribution.payload["title"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                Column {
-                    if (title.isNotBlank()) {
-                        Text(
-                            text = title,
-                            modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
-                    val blockCtx = LocalContext.current
-                    PluginContributionBlock(
-                        pluginId = contribution.pluginId,
-                        slot = contribution.slot,
-                        blockId = contribution.id,
-                        host = remember(blockCtx) { AndroidPluginHost(blockCtx.applicationContext) },
                     )
                 }
             }
@@ -758,7 +759,7 @@ private fun ComicResultCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = comic.author ?: comic.tags.take(2).joinToString(" · "),
+                    text = comic.author?.takeUnless { it.isBlank() || it.equals("N/A", ignoreCase = true) } ?: comic.tags.take(2).joinToString(" · "),
                     modifier = Modifier.padding(top = 5.dp),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
