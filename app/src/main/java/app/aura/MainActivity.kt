@@ -235,6 +235,9 @@ fun AuraRoot(
             localFactory.create()
         }
     }
+    LaunchedEffect(providers) {
+        AuraProviders.current = providers
+    }
     val deviceId = remember {
         val devicePreferences = applicationContext.getSharedPreferences("aura_device", android.content.Context.MODE_PRIVATE)
         devicePreferences.getString("device_id", null) ?: UUID.randomUUID().toString().also { id ->
@@ -816,7 +819,8 @@ private fun HomeScreen(
     var pluginPageTarget by remember { mutableStateOf<PluginPageTarget?>(null) }
     DisposableEffect(Unit) {
         PluginNavigator.handler = { navPluginId, navPageId ->
-            pluginPageTarget = PluginPageTarget(navPluginId, navPageId, navPageId)
+            val navTitle = PluginNavigator.titleOf(navPluginId, navPageId) ?: navPageId
+            pluginPageTarget = PluginPageTarget(navPluginId, navPageId, navTitle)
         }
         onDispose { PluginNavigator.handler = null }
     }
@@ -929,6 +933,14 @@ private fun HomeScreen(
                         .padding(horizontal = 24.dp),
                 )
             }
+            pluginPageTarget?.let { target ->
+                androidx.activity.compose.BackHandler { pluginPageTarget = null }
+                PluginPageScreen(
+                    target = target,
+                    host = remember { AndroidPluginHost(context.applicationContext) },
+                    onBack = { pluginPageTarget = null },
+                )
+            }
         }
         if (!immersiveReader && !browseSubpage && !pluginDetailOpen && pluginPageTarget?.level != "sub") {
             NavigationBar(
@@ -1019,14 +1031,6 @@ private fun HomeScreen(
                 moreOpen = false
                 pluginPageTarget = target
             },
-        )
-    }
-    pluginPageTarget?.let { target ->
-        androidx.activity.compose.BackHandler { pluginPageTarget = null }
-        PluginPageScreen(
-            target = target,
-            host = remember { AndroidPluginHost(context.applicationContext) },
-            onBack = { pluginPageTarget = null },
         )
     }
 }

@@ -1,5 +1,8 @@
 package app.aura
 
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
+
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context as AndroidContext
@@ -37,6 +40,12 @@ object AuraScriptRuntime {
 
         /** 请求打开本插件的某个页面。返回 null 表示已受理。 */
         fun openPage(pageId: String): String? = null
+
+        /** 目录服务：搜索漫画。参数 JSON {source,query,page}，返回结果 JSON。默认空。 */
+        fun catalogSearch(payload: String): String = "[]"
+
+        /** 目录服务：首页推荐。参数 JSON {source}，返回区块 JSON。默认空。 */
+        fun catalogHome(payload: String): String = "[]"
     }
 
     sealed interface InvokeResult {
@@ -78,6 +87,14 @@ object AuraScriptRuntime {
                 try { return JSON.parse(raw || '[]'); } catch (e) { return []; }
             },
             openPage: function(pageId) { return _host_call('openPage', String(pageId)); },
+            catalogSearch: function(source, query, page) {
+                var raw = _host_call('catalogSearch', JSON.stringify({source: source, query: query, page: page || 1}));
+                try { return JSON.parse(raw || '[]'); } catch (e) { return []; }
+            },
+            catalogHome: function(source) {
+                var raw = _host_call('catalogHome', JSON.stringify({source: source}));
+                try { return JSON.parse(raw || '[]'); } catch (e) { return []; }
+            },
             httpGet: function(url) {
                 var result = _host_call('httpGet', String(url));
                 if (result !== null && result !== undefined && result.indexOf('错误：') === 0) { throw new Error(result); }
@@ -221,6 +238,8 @@ object AuraScriptRuntime {
             "history" -> bridge.history()
             "httpGet" -> bridge.httpGet(payload.orEmpty())
             "openPage" -> bridge.openPage(payload.orEmpty())
+            "catalogSearch" -> bridge.catalogSearch(payload.orEmpty())
+            "catalogHome" -> bridge.catalogHome(payload.orEmpty())
             else -> "未知宿主接口：$name"
         }
     }
@@ -233,7 +252,27 @@ class ScriptPluginHostBridge(
     private val permissions: Set<app.aura.core.plugin.PluginPermission>,
     private val sink: (String) -> Unit,
     private val historyProvider: (suspend () -> String)? = null,
+    private val catalogSearcher: (suspend (source: String, query: String, page: Int) -> String)? = null,
+    private val catalogHomeProvider: (suspend (source: String) -> String)? = null,
 ) : AuraScriptRuntime.HostBridge {
+
+    override fun catalogSearch(payload: String): String {
+        val searcher = catalogSearcher ?: return "[]"
+        val json = org.json.JSONObject(payload)
+        return runCatching {
+            kotlinx.coroutines.runBlocking {
+                searcher(json.optString("source", "JM"), json.optString("query"), json.optInt("page", 1))
+            }
+        }.getOrDefault("[]")
+    }
+
+    override fun catalogHome(payload: String): String {
+        val provider = catalogHomeProvider ?: return "[]"
+        val json = org.json.JSONObject(payload)
+        return runCatching {
+            kotlinx.coroutines.runBlocking { provider(json.optString("source", "JM")) }
+        }.getOrDefault("[]")
+    }
 
     override fun openPage(pageId: String): String? {
         PluginNavigator.open(pluginId, pageId)
@@ -296,6 +335,13 @@ class ScriptPluginHostBridge(
 object PluginNavigator {
     @Volatile
     var handler: ((pluginId: String, pageId: String) -> Unit)? = null
+
+    /** 从贡献注册表解析页面标题（统一各入口显示）。 */
+    fun titleOf(pluginId: String, pageId: String): String? {
+        val pages = AuraKernel.contributions.contributions(app.aura.core.kernel.ContributionSlots.PAGES)
+        val match = pages.firstOrNull { it.pluginId == pluginId && it.id == pageId }
+        return match?.payload?.get("title")?.jsonPrimitive?.contentOrNull
+    }
 
     fun open(pluginId: String, pageId: String) {
         val callback = handler ?: return

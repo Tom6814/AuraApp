@@ -67,6 +67,9 @@ fun PluginScreen(
     var plugins by remember { mutableStateOf<List<InstalledPlugin>>(emptyList()) }
     var selectedPluginId by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(selectedPluginId) { onDetailOpenChanged(selectedPluginId != null) }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose { onDetailOpenChanged(false) }
+    }
     var importMessage by remember { mutableStateOf<String?>(null) }
     var importing by remember { mutableStateOf(false) }
 

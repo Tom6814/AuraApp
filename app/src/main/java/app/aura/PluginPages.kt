@@ -158,6 +158,14 @@ object PluginSessionManager {
                     },
                 ).toString()
             },
+            catalogSearcher = { source, query, page ->
+                val provider = AuraProviders.current
+                if (provider == null) "[]" else catalogSearchJson(provider, source, query, page)
+            },
+            catalogHomeProvider = { source ->
+                val provider = AuraProviders.current
+                if (provider == null) "[]" else catalogHomeJson(provider, source)
+            },
         )
         val created = AuraScriptRuntime.ScriptSession(loaded.script, bridge)
         withContext(Dispatchers.Default) { created.start() }
@@ -360,4 +368,49 @@ fun PluginPageScreen(
             }
         }
     }
+}
+
+/** 当前激活的 Provider 集合——脚本桥 aura.catalog 的数据面入口。 */
+object AuraProviders {
+    @Volatile
+    var current: app.aura.core.domain.ClientProviderBundle? = null
+}
+
+internal fun comicSummaryJson(comic: app.aura.core.domain.ComicSummary): kotlinx.serialization.json.JsonObject =
+    buildJsonObject {
+        put("id", comic.id)
+        put("title", comic.title)
+        put("source", comic.source.name)
+        put("coverUrl", comic.coverUrl.orEmpty())
+        put("author", comic.author.orEmpty())
+    }
+
+internal fun catalogSearchJson(provider: app.aura.core.domain.ClientProviderBundle, source: String, query: String, page: Int): String {
+    val contentSource = runCatching { app.aura.core.domain.ContentSource.valueOf(source) }.getOrNull()
+        ?: app.aura.core.domain.ContentSource.Jm
+    val result = kotlinx.coroutines.runBlocking {
+        provider.catalog.search(contentSource, query, page)
+    }
+    return JsonObject(
+        mapOf(
+            "page" to kotlinx.serialization.json.JsonPrimitive(result.page),
+            "hasMore" to kotlinx.serialization.json.JsonPrimitive(result.hasMore),
+            "items" to JsonArray(result.items.map(::comicSummaryJson)),
+        ),
+    ).toString()
+}
+
+internal fun catalogHomeJson(provider: app.aura.core.domain.ClientProviderBundle, source: String): String {
+    val contentSource = runCatching { app.aura.core.domain.ContentSource.valueOf(source) }.getOrNull()
+        ?: app.aura.core.domain.ContentSource.Jm
+    val sections = kotlinx.coroutines.runBlocking { provider.catalog.home(contentSource) }
+    return JsonArray(
+        sections.map { section ->
+            buildJsonObject {
+                put("id", section.id)
+                put("title", section.title)
+                put("comics", JsonArray(section.comics.take(12).map(::comicSummaryJson)))
+            }
+        },
+    ).toString()
 }
