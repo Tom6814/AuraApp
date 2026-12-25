@@ -103,7 +103,7 @@ fun LivlivMascotView(
                         return assetLoader.shouldInterceptRequest(request.url)
                     }
                 }
-                loadUrl("https://appassets.androidplatform.net/assets/livliv/index.html")
+                loadUrl("https://appassets.androidplatform.net/assets/livliv/index.html?bg=" + String.format("%06x", backgroundColorInt and 0xFFFFFF))
                 LivlivMascotController.webView = this
             }
         },
