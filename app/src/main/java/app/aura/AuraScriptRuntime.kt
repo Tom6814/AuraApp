@@ -219,6 +219,23 @@ object AuraScriptRuntime {
             json?.toString()
         }
 
+        fun callJson3(functionName: String, arg1: String?, arg2: String?, arg3: String?): String? = runOnThread {
+            val context = cx ?: return@runOnThread null
+            val scopeObj = scope ?: return@runOnThread null
+            val candidate = ScriptableObject.getProperty(scopeObj, functionName)
+            if (candidate !is Function) return@runOnThread null
+            val result = candidate.call(context, scopeObj, scopeObj, arrayOf(arg1, arg2, arg3))
+            ScriptableObject.putProperty(scopeObj, "__page_result", result)
+            val json = context.evaluateString(
+                scopeObj,
+                "JSON.stringify(typeof __page_result === 'undefined' ? null : __page_result)",
+                "stringify.js",
+                1,
+                null,
+            )
+            json?.toString()
+        }
+
         fun hasFunction(functionName: String): Boolean = runOnThread {
             val scopeObj = scope ?: return@runOnThread false
             ScriptableObject.getProperty(scopeObj, functionName) is Function
@@ -292,6 +309,35 @@ class ScriptPluginHostBridge(
     private val catalogSearcher: (suspend (source: String, query: String, page: Int) -> String)? = null,
     private val catalogHomeProvider: (suspend (source: String) -> String)? = null,
 ) : AuraScriptRuntime.HostBridge {
+
+    override fun httpGet(url: String): String {
+        val granted = app.aura.core.plugin.PluginPermission.Network in permissions ||
+            app.aura.core.plugin.PluginPermission.NetworkAnyHost in permissions
+        if (!granted) {
+            throw SecurityException("插件没有 Network 权限")
+        }
+        if (!url.startsWith("http://") && !url.startsWith("https://")) {
+            throw SecurityException("只允许 http/https 请求")
+        }
+        val client = okhttp3.OkHttpClient.Builder()
+            .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(20, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
+        val request = okhttp3.Request.Builder()
+            .url(url)
+            .header("User-Agent", "AuraApp-Plugin/1.0")
+            .build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                throw java.io.IOException("上游返回 ${response.code}")
+            }
+            val body = response.body?.bytes() ?: return ""
+            if (body.size > 2 * 1024 * 1024) {
+                throw java.io.IOException("响应超过 2MiB 限制")
+            }
+            return body.decodeToString()
+        }
+    }
 
     override fun catalogSearch(payload: String): String {
         val searcher = catalogSearcher ?: return "[]"

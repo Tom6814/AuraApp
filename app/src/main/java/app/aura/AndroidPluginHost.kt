@@ -348,7 +348,7 @@ class AndroidPluginHost(
             PluginPermission.entries.firstOrNull { permission -> permission.name.equals(value.orEmpty(), ignoreCase = true) }
         }.toSet()
         if ((permissions - SCRIPT_ALLOWED_PERMISSIONS).isNotEmpty()) {
-            throw IllegalArgumentException("脚本插件当前只能声明：SystemNotifications")
+            throw IllegalArgumentException("脚本插件声明了不支持的权限；允许：SystemNotifications/Network/NetworkAnyHost/UiContribute/ReaderActions/SourceRegister/LibraryRead")
         }
         val actions = ((root["actions"] as? JsonArray).orEmpty())
             .mapNotNull { element ->
@@ -470,6 +470,12 @@ class AndroidPluginHost(
         private const val MAX_SCRIPT_BYTES = 64 * 1024
         private val SCRIPT_ALLOWED_PERMISSIONS = setOf(
             PluginPermission.SystemNotifications,
+            PluginPermission.Network,
+            PluginPermission.NetworkAnyHost,
+            PluginPermission.UiContribute,
+            PluginPermission.ReaderActions,
+            PluginPermission.SourceRegister,
+            PluginPermission.LibraryRead,
         )
         private const val THEME_PLUGIN_INDEX_KEY = "theme_plugin_index"
         private const val MAX_PACKAGE_BYTES = 512 * 1024

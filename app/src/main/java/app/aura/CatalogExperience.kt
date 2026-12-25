@@ -114,6 +114,7 @@ import kotlinx.coroutines.launch
 
 private class CatalogBrowseState {
     var query by mutableStateOf("")
+    var pluginSourceKey by mutableStateOf<String?>(null)
     var source by mutableStateOf(ContentSource.Jm)
     var results by mutableStateOf<List<ComicSummary>>(emptyList())
     var novelResults by mutableStateOf<List<NovelSummary>>(emptyList())
@@ -340,22 +341,59 @@ private fun CatalogBrowseScreen(
                     title = "JM",
                     selected = state.source == ContentSource.Jm,
                     modifier = Modifier.weight(1f),
-                    onClick = { state.source = ContentSource.Jm },
+                    onClick = {
+                        state.source = ContentSource.Jm
+                        state.pluginSourceKey = null
+                        ActivePluginSource.key = null
+                    },
                 )
                 SourceChoice(
                     title = "哔咔",
                     selected = state.source == ContentSource.Bika,
                     modifier = Modifier.weight(1f),
-                    onClick = { state.source = ContentSource.Bika },
+                    onClick = {
+                        state.source = ContentSource.Bika
+                        state.pluginSourceKey = null
+                        ActivePluginSource.key = null
+                    },
                 )
                 SourceChoice(
                     title = "拷贝",
                     selected = state.source == ContentSource.Copy,
                     modifier = Modifier.weight(1f),
-                    onClick = { state.source = ContentSource.Copy },
+                    onClick = {
+                        state.source = ContentSource.Copy
+                        state.pluginSourceKey = null
+                        ActivePluginSource.key = null
+                    },
                 )
             }
         }
+        item(span = { GridItemSpan(maxLineSpan) }, key = "home-plugin-sources") {
+            val sourceTick = rememberContributionTick(app.aura.core.kernel.ContributionSlots.SOURCES)
+            val pluginSources = remember(sourceTick) {
+                AuraKernel.contributions.contributions(app.aura.core.kernel.ContributionSlots.SOURCES)
+            }
+            if (pluginSources.isNotEmpty()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    pluginSources.forEach { contribution ->
+                        val sourceName = contribution.payload["name"]?.jsonPrimitive?.contentOrNull
+                            .orEmpty().ifBlank { contribution.id }
+                        SourceChoice(
+                            title = sourceName,
+                            selected = state.source == ContentSource.PluginExt && state.pluginSourceKey == contribution.id,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                state.source = ContentSource.PluginExt
+                                state.pluginSourceKey = contribution.id
+                                ActivePluginSource.key = contribution.id
+                            },
+                        )
+                    }
+                }
+            }
+        }
+
 
         homeContribs.forEach { contribution ->
             item(span = { GridItemSpan(maxLineSpan) }, key = "home-plugin-${contribution.pluginId}-${contribution.id}") {
@@ -565,22 +603,59 @@ private fun CatalogSearchScreen(
                     title = "JM",
                     selected = state.source == ContentSource.Jm,
                     modifier = Modifier.weight(1f),
-                    onClick = { state.source = ContentSource.Jm },
+                    onClick = {
+                        state.source = ContentSource.Jm
+                        state.pluginSourceKey = null
+                        ActivePluginSource.key = null
+                    },
                 )
                 SourceChoice(
                     title = "哔咔",
                     selected = state.source == ContentSource.Bika,
                     modifier = Modifier.weight(1f),
-                    onClick = { state.source = ContentSource.Bika },
+                    onClick = {
+                        state.source = ContentSource.Bika
+                        state.pluginSourceKey = null
+                        ActivePluginSource.key = null
+                    },
                 )
                 SourceChoice(
                     title = "拷贝",
                     selected = state.source == ContentSource.Copy,
                     modifier = Modifier.weight(1f),
-                    onClick = { state.source = ContentSource.Copy },
+                    onClick = {
+                        state.source = ContentSource.Copy
+                        state.pluginSourceKey = null
+                        ActivePluginSource.key = null
+                    },
                 )
             }
         }
+        item(span = { GridItemSpan(maxLineSpan) }, key = "search-plugin-sources") {
+            val sourceTick = rememberContributionTick(app.aura.core.kernel.ContributionSlots.SOURCES)
+            val pluginSources = remember(sourceTick) {
+                AuraKernel.contributions.contributions(app.aura.core.kernel.ContributionSlots.SOURCES)
+            }
+            if (pluginSources.isNotEmpty()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    pluginSources.forEach { contribution ->
+                        val sourceName = contribution.payload["name"]?.jsonPrimitive?.contentOrNull
+                            .orEmpty().ifBlank { contribution.id }
+                        SourceChoice(
+                            title = sourceName,
+                            selected = state.source == ContentSource.PluginExt && state.pluginSourceKey == contribution.id,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                state.source = ContentSource.PluginExt
+                                state.pluginSourceKey = contribution.id
+                                ActivePluginSource.key = contribution.id
+                            },
+                        )
+                    }
+                }
+            }
+        }
+
         item(span = { GridItemSpan(maxLineSpan) }, key = "search-suggestions") {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("全彩", "汉化", "同人").forEach { suggestion ->
@@ -1461,6 +1536,7 @@ private fun ComicDetailScreen(
                                     ContentSource.Jm -> "JM 直连"
                                     ContentSource.Bika -> "哔咔直连"
                                     ContentSource.Copy -> "拷贝直连"
+                                    ContentSource.PluginExt -> "插件数据源"
                                 },
                                 modifier = Modifier.padding(top = 10.dp),
                                 style = MaterialTheme.typography.labelLarge,

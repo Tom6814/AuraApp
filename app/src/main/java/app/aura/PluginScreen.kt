@@ -216,7 +216,7 @@ private fun PluginListScreen(
             Column(modifier = Modifier.padding(18.dp)) {
                 Text("第三方插件", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Text(
-                    text = "支持声明式皮肤包（aura.theme/v1）和沙箱脚本插件（aura.script/v1，ZIP 内含 plugin.json 与 main.js）。脚本运行在纯 JVM 沙箱里：无法访问 Java 类、文件或网络，只能调用 aura.log/notify/pref 宿主接口；第三方插件永远不能执行 .so、APK 或任意本机二进制。",
+                    text = "支持声明式皮肤包（aura.theme/v1）和沙箱脚本插件（aura.script/v1，ZIP 内含 plugin.json 与 main.js）。脚本运行在纯 JVM 沙箱里：无法访问 Java 类或文件系统，能力全部走受控宿主接口——声明 Network 权限后才可联网；还能贡献页面、菜单、首页区块、阅读器动作甚至整个新数据源。第三方插件永远不能执行 .so、APK 或任意本机二进制。",
                     modifier = Modifier.padding(top = 6.dp),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

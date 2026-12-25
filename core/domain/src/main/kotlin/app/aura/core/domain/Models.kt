@@ -3,7 +3,9 @@ package app.aura.core.domain
 enum class ContentSource {
     Jm,
     Bika,
-    Copy
+    Copy,
+    /** 脚本插件提供的扩展数据源；具体哪个源由 id 前缀 ext:<sourceKey>: 区分。 */
+    PluginExt
 }
 
 data class ComicSummary(

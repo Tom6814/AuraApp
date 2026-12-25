@@ -103,6 +103,7 @@ object PluginKernelBridge {
                 "readerActions" -> ContributionSlots.READER_ACTIONS
                 "settingsSections" -> ContributionSlots.SETTINGS_SECTIONS
                 "dockEntries" -> ContributionSlots.DOCK_ENTRIES
+                "sources" -> ContributionSlots.SOURCES
                 else -> null
             } ?: return@forEach
             (value as? JsonArray)?.forEach { element ->

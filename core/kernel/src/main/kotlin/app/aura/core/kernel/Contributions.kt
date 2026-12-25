@@ -14,6 +14,7 @@ object ContributionSlots {
     const val READER_ACTIONS = "aura.readerActions"
     const val DOCK_ENTRIES = "aura.dockEntries"
     const val SETTINGS_SECTIONS = "aura.settingsSections"
+    const val SOURCES = "aura.sources"
 }
 
 data class Contribution(

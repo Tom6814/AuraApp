@@ -83,6 +83,7 @@ class LocalProviderFactory(
                     ),
                 )
                 ContentSource.Copy -> copyCatalogProvider.home()
+                ContentSource.PluginExt -> throw IllegalStateException("插件数据源由应用层路由")
             }.filter { it.comics.isNotEmpty() }
             cachePut(key, encodeHomeSections(result))
             return result
@@ -96,6 +97,7 @@ class LocalProviderFactory(
                 ContentSource.Jm -> jmCatalogProvider.search(query, page)
                 ContentSource.Bika -> bikaCatalogProvider.search(query, page)
                 ContentSource.Copy -> copyCatalogProvider.search(query, page)
+                ContentSource.PluginExt -> throw IllegalStateException("插件数据源由应用层路由")
             }
             cachePut(key, encodeComicPage(result))
             return result
@@ -109,6 +111,7 @@ class LocalProviderFactory(
                 ContentSource.Jm -> jmCatalogProvider.comic(id, jmCookies())
                 ContentSource.Bika -> bikaCatalogProvider.comic(id)
                 ContentSource.Copy -> copyCatalogProvider.comic(id)
+                ContentSource.PluginExt -> throw IllegalStateException("插件数据源由应用层路由")
             }
             cachePut(key, encodeComicDetail(result))
             return result
@@ -122,6 +125,7 @@ class LocalProviderFactory(
                 ContentSource.Jm -> jmCatalogProvider.comments(id, safePage)
                 ContentSource.Bika -> bikaCatalogProvider.comments(id, safePage)
                 ContentSource.Copy -> copyCatalogProvider.comments(id, safePage)
+                ContentSource.PluginExt -> throw IllegalStateException("插件数据源由应用层路由")
             }
             cachePut(key, encodeCommentPage(result))
             return result
@@ -134,6 +138,7 @@ class LocalProviderFactory(
                 ContentSource.Jm -> jmCatalogProvider.chapter(id)
                 ContentSource.Bika -> bikaCatalogProvider.chapter(id)
                 ContentSource.Copy -> copyCatalogProvider.chapter(id)
+                ContentSource.PluginExt -> throw IllegalStateException("插件数据源由应用层路由")
             }
             cachePut(key, encodeChapterDetail(result))
             return result
@@ -157,6 +162,7 @@ class LocalProviderFactory(
                 ContentSource.Jm -> jmNovelProvider.list(safePage)
                 ContentSource.Bika -> notImplemented("Bika novels")
                 ContentSource.Copy -> notImplemented("Copy novels")
+                ContentSource.PluginExt -> throw IllegalStateException("插件数据源由应用层路由")
             }
             cachePut(key, encodeNovelPage(result))
             return result
@@ -171,6 +177,7 @@ class LocalProviderFactory(
                 ContentSource.Jm -> jmNovelProvider.search(query, safePage)
                 ContentSource.Bika -> notImplemented("Bika novels")
                 ContentSource.Copy -> notImplemented("Copy novels")
+                ContentSource.PluginExt -> throw IllegalStateException("插件数据源由应用层路由")
             }
             cachePut(key, encodeNovelPage(result))
             return result
@@ -183,6 +190,7 @@ class LocalProviderFactory(
                 ContentSource.Jm -> jmNovelProvider.novel(id)
                 ContentSource.Bika -> notImplemented("Bika novels")
                 ContentSource.Copy -> notImplemented("Copy novels")
+                ContentSource.PluginExt -> throw IllegalStateException("插件数据源由应用层路由")
             }
             cachePut(key, encodeNovelDetail(result))
             return result
@@ -195,6 +203,7 @@ class LocalProviderFactory(
                 ContentSource.Jm -> jmNovelProvider.chapter(id, language)
                 ContentSource.Bika -> notImplemented("Bika novels")
                 ContentSource.Copy -> notImplemented("Copy novels")
+                ContentSource.PluginExt -> throw IllegalStateException("插件数据源由应用层路由")
             }
             cachePut(key, encodeNovelChapter(result))
             return result
@@ -243,6 +252,7 @@ class LocalProviderFactory(
                     val token = copyApiClient.signIn(credentials.username, credentials.password)
                     credentialStore.saveSession(source, credentials.username, token)
                 }
+                ContentSource.PluginExt -> throw IllegalStateException("插件数据源不支持账号绑定")
             }
             return state(source)
         }
@@ -257,6 +267,7 @@ class LocalProviderFactory(
                 ContentSource.Jm -> jmCatalogProvider.favorites(safePage, requireJmCookies())
                 ContentSource.Bika -> bikaCatalogProvider.favorites(safePage)
                 ContentSource.Copy -> copyCatalogProvider.favorites(safePage)
+                ContentSource.PluginExt -> throw IllegalStateException("插件数据源由应用层路由")
             }
         }
 
@@ -265,6 +276,7 @@ class LocalProviderFactory(
                 ContentSource.Jm -> jmCatalogProvider.toggleFavorite(id, requireJmCookies())
                 ContentSource.Bika -> bikaCatalogProvider.toggleFavorite(id)
                 ContentSource.Copy -> copyCatalogProvider.setFavorite(id, favorite)
+                ContentSource.PluginExt -> throw IllegalStateException("插件数据源由应用层路由")
             }
             catalogCacheStore.invalidatePrefix("comic:guest:${source.name}:$id")
             catalogCacheStore.invalidatePrefix("comic:auth:${source.name}:$id")
@@ -277,6 +289,7 @@ class LocalProviderFactory(
                 ContentSource.Jm -> jmCatalogProvider.postComment(id, normalized, replyTo, requireJmCookies())
                 ContentSource.Bika -> bikaCatalogProvider.postComment(id, normalized, replyTo)
                 ContentSource.Copy -> notImplemented("Copy comment write")
+                ContentSource.PluginExt -> throw IllegalStateException("插件数据源由应用层路由")
             }
             catalogCacheStore.invalidatePrefix("comments:${source.name}:$id:")
         }

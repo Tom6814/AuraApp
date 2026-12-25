@@ -351,6 +351,7 @@ class AuraApiClient(
                 ContentSource.Jm -> listOf("favorites", "comments", "checkin", "favoriteFolders")
                 ContentSource.Bika -> listOf("favorites", "comments", "checkin")
                 ContentSource.Copy -> listOf("favorites", "commentsRead")
+                ContentSource.PluginExt -> emptyList()
             }
         }
         val status = obj.string("status").ifBlank {

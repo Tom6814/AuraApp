@@ -225,7 +225,7 @@ fun AuraRoot(
         )
     }
     val providers = remember(mode) {
-        if (mode == ClientMode.Aura) {
+        val base = if (mode == ClientMode.Aura) {
             AuraProviderFactory(
                 serverBaseUrl = AURA_SERVER_BASE_URL,
                 localDataPlaneFactory = localFactory,
@@ -234,6 +234,9 @@ fun AuraRoot(
         } else {
             localFactory.create()
         }
+        // 插件数据源：PluginExt 源路由到脚本插件，内建三源原样透传
+        val router = PluginSourceRouter(AndroidPluginHost(applicationContext), applicationContext)
+        base.withPluginSources(router)
     }
     LaunchedEffect(providers) {
         AuraProviders.current = providers
