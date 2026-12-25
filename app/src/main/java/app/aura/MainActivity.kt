@@ -1001,7 +1001,7 @@ private fun HomeScreen(
                                 },
                                 icon = {
                                     Icon(
-                                        painter = painterResource(R.drawable.ic_nav_plugin),
+                                        painter = painterResource(R.drawable.ic_nav_extension),
                                         contentDescription = dockTitle,
                                     )
                                 },
@@ -1127,7 +1127,7 @@ private fun MoreSheet(
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
-                                painter = painterResource(R.drawable.ic_nav_plugin),
+                                painter = painterResource(R.drawable.ic_nav_extension),
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onTertiaryContainer,
                                 modifier = Modifier.size(21.dp),

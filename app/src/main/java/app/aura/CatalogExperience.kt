@@ -544,6 +544,15 @@ private fun CatalogSearchScreen(
                     singleLine = true,
                     shape = RoundedCornerShape(18.dp),
                     placeholder = { Text("搜索漫画、小说、作者或标签") },
+                    trailingIcon = if (state.query.isNotEmpty()) {
+                        {
+                            TextButton(onClick = { state.query = "" }) {
+                                Text("✕", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    } else {
+                        null
+                    },
                 )
                 TextButton(onClick = { search() }) {
                     Text("搜索", fontWeight = FontWeight.Bold)
