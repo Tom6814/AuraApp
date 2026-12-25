@@ -54,7 +54,23 @@
         speak(level) { player.params.mouthOpen = Math.max(0, Math.min(1, level || 0)) },
         stopSpeak() { player.params.mouthOpen = 0 },
         expression(id) { try { player.setExpression(id) } catch (e) {} },
-        act(id) { try { player.act(id) } catch (e) {} },
+        act(id) {
+          // livliv 没有 act()——真实交互是 poke 物理戳 + setExpression 表情
+          try {
+            const exprs = ['smile', 'shy', 'angry', 'sad']
+            if (id && exprs.includes(id)) {
+              player.setExpression(id)
+              setTimeout(() => { try { player.setExpression(null) } catch (e) {} }, 2600)
+            } else {
+              // 随机戳 upper 区域不同方向 + 随机表情，保证肉眼可见
+              const dir = Math.random() < 0.5 ? -1 : 1
+              player.poke(0.5 + dir * 0.12, 0.3 + Math.random() * 0.15, 1.6)
+              const ex = exprs[Math.floor(Math.random() * exprs.length)]
+              player.setExpression(ex)
+              setTimeout(() => { try { player.setExpression(null) } catch (e) {} }, 2600)
+            }
+          } catch (e) {}
+        },
         expressions() { try { return JSON.stringify(player.expressions || []) } catch (e) { return '[]' } }
       }
       diag('loading-model')
