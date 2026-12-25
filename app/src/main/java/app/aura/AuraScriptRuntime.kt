@@ -34,6 +34,9 @@ object AuraScriptRuntime {
 
         /** 受限联网 GET，返回响应体。默认拒绝。 */
         fun httpGet(url: String): String = throw SecurityException("插件没有 NetworkAccess 权限")
+
+        /** 请求打开本插件的某个页面。返回 null 表示已受理。 */
+        fun openPage(pageId: String): String? = null
     }
 
     sealed interface InvokeResult {
@@ -74,6 +77,7 @@ object AuraScriptRuntime {
                 var raw = _host_call('history', '');
                 try { return JSON.parse(raw || '[]'); } catch (e) { return []; }
             },
+            openPage: function(pageId) { return _host_call('openPage', String(pageId)); },
             httpGet: function(url) {
                 var result = _host_call('httpGet', String(url));
                 if (result !== null && result !== undefined && result.indexOf('错误：') === 0) { throw new Error(result); }
@@ -216,6 +220,7 @@ object AuraScriptRuntime {
             "getPref" -> bridge.getPref(payload.orEmpty())
             "history" -> bridge.history()
             "httpGet" -> bridge.httpGet(payload.orEmpty())
+            "openPage" -> bridge.openPage(payload.orEmpty())
             else -> "未知宿主接口：$name"
         }
     }
@@ -229,6 +234,11 @@ class ScriptPluginHostBridge(
     private val sink: (String) -> Unit,
     private val historyProvider: (suspend () -> String)? = null,
 ) : AuraScriptRuntime.HostBridge {
+
+    override fun openPage(pageId: String): String? {
+        PluginNavigator.open(pluginId, pageId)
+        return null
+    }
 
     override fun history(): String {
         val provider = historyProvider ?: return "[]"
@@ -280,4 +290,17 @@ class ScriptPluginHostBridge(
     override fun getPref(key: String): String? = prefs().getString(key, null)
 
     private fun prefs() = appContext.getSharedPreferences("aura_plugin_data_$pluginId", AndroidContext.MODE_PRIVATE)
+}
+
+/** 插件导航全局分发：UI 层注册处理器，脚本 aura.openPage 走到这里。 */
+object PluginNavigator {
+    @Volatile
+    var handler: ((pluginId: String, pageId: String) -> Unit)? = null
+
+    fun open(pluginId: String, pageId: String) {
+        val callback = handler ?: return
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            callback(pluginId, pageId)
+        }
+    }
 }

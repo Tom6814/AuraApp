@@ -1850,9 +1850,11 @@ private fun ComicReaderScreen(
 
     LaunchedEffect(chapter?.id, initialPageIndex) {
         if (chapter != null) {
-            if (initialPageIndex > 0) {
-                listState.scrollToItem(initialPageIndex.coerceIn(0, chapter?.pages.orEmpty().lastIndex.coerceAtLeast(0)))
-            }
+            // 切章后必须显式滚动——LazyListState 跨章复用，
+            // initialPageIndex=0 时不动就会停在上一话末尾
+            listState.scrollToItem(
+                initialPageIndex.coerceIn(0, chapter?.pages.orEmpty().lastIndex.coerceAtLeast(0)),
+            )
             initialPositionApplied = true
         }
     }
@@ -2126,6 +2128,7 @@ private fun ComicReaderScreen(
                     .navigationBarsPadding()
                     .padding(horizontal = 18.dp, vertical = 12.dp),
             ) {
+                Column {
                 val currentIndex = allChapters.indexOfFirst { it.id == chapterSummary.id }
                 val previousChapter = allChapters.getOrNull(currentIndex - 1)
                 val nextChapter = allChapters.getOrNull(currentIndex + 1)
@@ -2246,6 +2249,7 @@ private fun ComicReaderScreen(
                             textAlign = TextAlign.Center,
                         )
                     }
+                }
                 }
             }
         }

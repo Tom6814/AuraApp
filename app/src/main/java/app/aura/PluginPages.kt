@@ -53,6 +53,8 @@ data class PluginPageTarget(
     val pluginId: String,
     val pageId: String,
     val title: String,
+    /** 页面层级：top 与内建一级页平级（显示底栏）；sub 为副页面（隐藏底栏）。 */
+    val level: String = "sub",
 )
 
 /**
@@ -186,7 +188,9 @@ fun PluginContributionBlock(
     var sessionHolder by remember(pluginId) { mutableStateOf<AuraScriptRuntime.ScriptSession?>(null) }
 
     fun render(activeSession: AuraScriptRuntime.ScriptSession) {
-        val jsonText = activeSession.callJson("block_$blockId", null)
+        // JS 标识符不能有连字符：id 里的非字母数字一律转为下划线再查函数
+        val fnId = blockId.replace(Regex("[^A-Za-z0-9_]"), "_")
+        val jsonText = activeSession.callJson("block_$fnId", null)
             ?: activeSession.callJson("renderBlock", "$slot/$blockId")
         tree = jsonText?.let {
             runCatching { Json.parseToJsonElement(it) as? JsonObject }.getOrNull()
@@ -243,7 +247,8 @@ fun PluginPageScreen(
     }
 
     fun renderPage(activeSession: AuraScriptRuntime.ScriptSession) {
-        val jsonText = activeSession.callJson("page_${target.pageId}", null)
+        val pageFnId = target.pageId.replace(Regex("[^A-Za-z0-9_]"), "_")
+        val jsonText = activeSession.callJson("page_$pageFnId", null)
             ?: activeSession.callJson("renderPage", target.pageId)
         if (jsonText != null) {
             val parsed = runCatching {

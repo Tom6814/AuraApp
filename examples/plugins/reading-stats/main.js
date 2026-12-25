@@ -39,6 +39,9 @@ function page_stats() {
 }
 
 function onEvent(action, payload) {
+    if (action === 'open-stats') {
+        aura.openPage('stats');
+    }
     if (action === 'remind') {
         aura.notify('阅读统计', '别忘了继续看你的漫画！');
     }
@@ -53,7 +56,7 @@ function onEvent(action, payload) {
     }
 }
 
-function block_statsbanner() {
+function block_stats_banner() {
     var history = aura.history();
     return { type: 'row', spacing: 8, children: [
         { type: 'text', text: '已记录 ' + history.length + ' 条阅读历史', style: 'bodyMedium' },
@@ -61,7 +64,7 @@ function block_statsbanner() {
     ]};
 }
 
-function block_detailnote() {
+function block_detail_note() {
     var note = aura.getPref('detail-note') || '';
     return { type: 'column', spacing: 6, children: [
         { type: 'input', key: 'note', hint: '给这部作品写点笔记…', value: note },
@@ -69,7 +72,7 @@ function block_detailnote() {
     ]};
 }
 
-function block_statssettings() {
+function block_stats_settings() {
     var enabled = aura.getPref('collect-stats') !== 'off';
     return { type: 'column', spacing: 4, children: [
         { type: 'switch', key: 'collect', title: '记录阅读统计', value: enabled },

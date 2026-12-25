@@ -9,6 +9,8 @@ import androidx.compose.runtime.mutableStateOf
  */
 object LayoutConfig {
     val homeHiddenSections = mutableStateOf<Set<String>>(emptySet())
+    val dockOrder = mutableStateOf(listOf("browse", "library", "downloads"))
+    val dockHiddenKeys = mutableStateOf(setOf<String>())
     val knownHomeSections = mutableStateOf<Set<String>>(emptySet())
     val detailHideDescription = mutableStateOf(false)
     val detailHideComments = mutableStateOf(false)
@@ -20,6 +22,46 @@ object LayoutConfig {
         knownHomeSections.value = prefs.getStringSet("known_home_sections", emptySet()).orEmpty()
         detailHideDescription.value = prefs.getBoolean("detail_hide_description", false)
         detailHideComments.value = prefs.getBoolean("detail_hide_comments", false)
+        dockOrder.value = prefs.getString("dock_order", null)
+            ?.split(",")
+            ?.filter { it.isNotBlank() }
+            ?: listOf("browse", "library", "downloads")
+        dockHiddenKeys.value = prefs.getStringSet("dock_hidden_keys", emptySet()).orEmpty()
+    }
+
+    fun moveDockKey(context: Context, key: String, delta: Int) {
+        val prefs = context.getSharedPreferences("aura_layout", Context.MODE_PRIVATE)
+        val order = dockOrder.value.toMutableList()
+        val index = order.indexOf(key)
+        val target = index + delta
+        if (index < 0 || target !in order.indices) return
+        order.removeAt(index)
+        order.add(target, key)
+        dockOrder.value = order
+        prefs.edit().putString("dock_order", order.joinToString(",")).apply()
+    }
+
+    fun ensureDockKeys(context: Context, keys: List<String>) {
+        val prefs = context.getSharedPreferences("aura_layout", Context.MODE_PRIVATE)
+        val order = dockOrder.value.toMutableList()
+        var changed = false
+        keys.forEach { key ->
+            if (key !in order) {
+                order.add(key)
+                changed = true
+            }
+        }
+        if (changed) {
+            dockOrder.value = order
+            prefs.edit().putString("dock_order", order.joinToString(",")).apply()
+        }
+    }
+
+    fun setDockKeyHidden(context: Context, key: String, hidden: Boolean) {
+        val prefs = context.getSharedPreferences("aura_layout", Context.MODE_PRIVATE)
+        val updated = if (hidden) dockHiddenKeys.value + key else dockHiddenKeys.value - key
+        dockHiddenKeys.value = updated
+        prefs.edit().putStringSet("dock_hidden_keys", updated).apply()
     }
 
     fun recordHomeSections(context: Context, titles: List<String>) {

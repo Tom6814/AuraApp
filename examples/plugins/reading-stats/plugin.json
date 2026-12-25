@@ -12,7 +12,8 @@
     "pages": [
       {
         "id": "stats",
-        "title": "阅读统计"
+        "title": "阅读统计",
+        "level": "top"
       }
     ],
     "menuEntries": [

@@ -47,6 +47,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -813,6 +814,12 @@ private fun HomeScreen(
 ) {
     val context = LocalContext.current
     var pluginPageTarget by remember { mutableStateOf<PluginPageTarget?>(null) }
+    DisposableEffect(Unit) {
+        PluginNavigator.handler = { navPluginId, navPageId ->
+            pluginPageTarget = PluginPageTarget(navPluginId, navPageId, navPageId)
+        }
+        onDispose { PluginNavigator.handler = null }
+    }
     var pluginDetailOpen by remember { mutableStateOf(false) }
     var selectedTab by remember { mutableStateOf(HomeTab.Browse) }
     var readerActive by remember { mutableStateOf(false) }
@@ -923,48 +930,69 @@ private fun HomeScreen(
                 )
             }
         }
-        if (!immersiveReader && !browseSubpage && !pluginDetailOpen && pluginPageTarget == null) {
+        if (!immersiveReader && !browseSubpage && !pluginDetailOpen && pluginPageTarget?.level != "sub") {
             NavigationBar(
                 containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
                 tonalElevation = 3.dp,
             ) {
-                HomeTab.entries.filter { it.inBottomBar }.forEach { tab ->
-                    NavigationBarItem(
-                        selected = selectedTab == tab,
-                        onClick = {
-                            returnToLibrary = false
-                            selectedTab = tab
-                        },
-                        icon = {
-                            Icon(
-                                painter = painterResource(tab.iconRes),
-                                contentDescription = tab.label,
-                            )
-                        },
-                        label = { Text(tab.label) },
-                    )
-                }
-                // 贡献点插槽：dock 栏插件项——插件页面可直接进底栏
+                // dock 栏编排：内建页与插件页统一按 dockOrder 排序渲染，"更多"永远垫底
                 val dockContribTick = rememberContributionTick(ContributionSlots.DOCK_ENTRIES)
                 val dockEntries = remember(dockContribTick) {
                     AuraKernel.contributions.contributions(ContributionSlots.DOCK_ENTRIES)
                 }
-                dockEntries.forEach { entry ->
-                    val dockTitle = entry.payload["title"]?.jsonPrimitive?.contentOrNull.orEmpty().ifBlank { entry.id }
-                    val dockPage = entry.payload["page"]?.jsonPrimitive?.contentOrNull.orEmpty().ifBlank { entry.id }
-                    NavigationBarItem(
-                        selected = pluginPageTarget?.let { it.pluginId == entry.pluginId && it.pageId == dockPage } == true,
-                        onClick = {
-                            pluginPageTarget = PluginPageTarget(entry.pluginId, dockPage, dockTitle)
-                        },
-                        icon = {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_nav_plugin),
-                                contentDescription = dockTitle,
+                val builtInKeys = listOf("browse", "library", "downloads")
+                val pluginKeys = dockEntries.map { entry ->
+                    "plugin:${entry.pluginId}/${entry.payload["page"]?.jsonPrimitive?.contentOrNull.orEmpty().ifBlank { entry.id }}"
+                }
+                LaunchedEffect(pluginKeys) {
+                    LayoutConfig.ensureDockKeys(context, builtInKeys + pluginKeys)
+                }
+                val hiddenKeys = LayoutConfig.dockHiddenKeys.value
+                LayoutConfig.dockOrder.value.forEach { key ->
+                    if (key in hiddenKeys) return@forEach
+                    when {
+                        key == "browse" || key == "library" || key == "downloads" -> {
+                            val tab = when (key) {
+                                "browse" -> HomeTab.Browse
+                                "library" -> HomeTab.Library
+                                else -> HomeTab.Downloads
+                            }
+                            NavigationBarItem(
+                                selected = selectedTab == tab,
+                                onClick = {
+                                    returnToLibrary = false
+                                    selectedTab = tab
+                                },
+                                icon = {
+                                    Icon(
+                                        painter = painterResource(tab.iconRes),
+                                        contentDescription = tab.label,
+                                    )
+                                },
+                                label = { Text(tab.label) },
                             )
-                        },
-                        label = { Text(dockTitle, maxLines = 1) },
-                    )
+                        }
+                        key.startsWith("plugin:") -> {
+                            val entry = dockEntries.firstOrNull { candidate ->
+                                key == "plugin:${candidate.pluginId}/${candidate.payload["page"]?.jsonPrimitive?.contentOrNull.orEmpty().ifBlank { candidate.id }}"
+                            } ?: return@forEach
+                            val dockTitle = entry.payload["title"]?.jsonPrimitive?.contentOrNull.orEmpty().ifBlank { entry.id }
+                            val dockPage = entry.payload["page"]?.jsonPrimitive?.contentOrNull.orEmpty().ifBlank { entry.id }
+                            NavigationBarItem(
+                                selected = pluginPageTarget?.let { it.pluginId == entry.pluginId && it.pageId == dockPage } == true,
+                                onClick = {
+                                    pluginPageTarget = PluginPageTarget(entry.pluginId, dockPage, dockTitle, "top")
+                                },
+                                icon = {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_nav_plugin),
+                                        contentDescription = dockTitle,
+                                    )
+                                },
+                                label = { Text(dockTitle, maxLines = 1) },
+                            )
+                        }
+                    }
                 }
                 NavigationBarItem(
                     selected = selectedTab == HomeTab.Plugins || selectedTab == HomeTab.Settings || selectedTab == HomeTab.Ai,
@@ -1073,8 +1101,9 @@ private fun MoreSheet(
             menuEntries.forEach { entry ->
                 val title = entry.payload["title"]?.jsonPrimitive?.contentOrNull.orEmpty().ifBlank { entry.id }
                 val pageId = entry.payload["page"]?.jsonPrimitive?.contentOrNull.orEmpty().ifBlank { entry.id }
+                val pageLevel = entry.payload["level"]?.jsonPrimitive?.contentOrNull.orEmpty().ifBlank { "sub" }
                 Surface(
-                    onClick = { closeThen { onOpenPluginPage(PluginPageTarget(entry.pluginId, pageId, title)) } },
+                    onClick = { closeThen { onOpenPluginPage(PluginPageTarget(entry.pluginId, pageId, title, pageLevel)) } },
                     modifier = Modifier.fillMaxWidth(),
                     color = Color.Transparent,
                 ) {
@@ -1297,6 +1326,7 @@ private fun SettingsScreen(
         )
         AiSettingsSection(modifier = Modifier.padding(top = 28.dp))
         LayoutSettingsSection(modifier = Modifier.padding(top = 28.dp))
+        DockArrangeSection(modifier = Modifier.padding(top = 28.dp))
         CrashReportSection(modifier = Modifier.padding(top = 28.dp))
         // 贡献点插槽：脚本插件的设置区块
         val settingsContribTick = rememberContributionTick(ContributionSlots.SETTINGS_SECTIONS)
@@ -1323,6 +1353,65 @@ private fun SettingsScreen(
                         blockId = contribution.id,
                         host = settingsHost,
                     )
+                }
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun DockArrangeSection(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val dockContribTick = rememberContributionTick(ContributionSlots.DOCK_ENTRIES)
+    val dockEntries = remember(dockContribTick) {
+        AuraKernel.contributions.contributions(ContributionSlots.DOCK_ENTRIES)
+    }
+    fun labelOf(key: String): String = when (key) {
+        "browse" -> "浏览"
+        "library" -> "书架"
+        "downloads" -> "下载"
+        else -> {
+            val entry = dockEntries.firstOrNull { candidate ->
+                key == "plugin:${candidate.pluginId}/${candidate.payload["page"]?.jsonPrimitive?.contentOrNull.orEmpty().ifBlank { candidate.id }}"
+            }
+            entry?.payload?.get("title")?.jsonPrimitive?.contentOrNull ?: key
+        }
+    }
+    Column(modifier = modifier.fillMaxWidth()) {
+        Text(
+            text = "底栏编排",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+        )
+        Text(
+            text = "调整底栏页面的顺序和显隐。「更多」永远固定在最后。",
+            modifier = Modifier.padding(top = 4.dp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall,
+        )
+        val order = LayoutConfig.dockOrder.value
+        val hidden = LayoutConfig.dockHiddenKeys.value
+        order.forEachIndexed { index, key ->
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = labelOf(key),
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                TextButton(
+                    onClick = { LayoutConfig.moveDockKey(context, key, -1) },
+                    enabled = index > 0,
+                ) { Text("上移") }
+                TextButton(
+                    onClick = { LayoutConfig.moveDockKey(context, key, 1) },
+                    enabled = index < order.lastIndex,
+                ) { Text("下移") }
+                TextButton(onClick = { LayoutConfig.setDockKeyHidden(context, key, key !in hidden) }) {
+                    Text(if (key in hidden) "显示" else "隐藏")
                 }
             }
         }
