@@ -143,17 +143,18 @@ object AiToolSchemas {
             ),
             functionSchema(
                 name = "write_plugin",
-                description = "生成一个沙箱 JS 脚本插件。脚本运行在 ES5 沙箱，全局只有 aura 对象：aura.log(文本) 写日志、aura.notify(标题,内容) 发系统通知（需 needNotification=true）、aura.setPref(key,value)/aura.getPref(key) 私有存储。脚本无网络无 Java 访问。actions 里每个 id 必须在脚本中定义同名全局函数 function 动作id()（或统一用 function onAction(action) 分支处理）。",
+                description = "生成一个沙箱 JS 脚本插件，可带界面（contributes）或仅动作（actions）。脚本运行在 ES5 沙箱，全局 aura 对象提供 log/notify/setPref/getPref/history/openPage/catalogSearch/catalogHome/httpGet。contributes 声明后脚本须实现对应契约函数（见系统提示词）。",
                 properties = """
                     "summary": {"type": "string", "description": "给用户看的通俗说明，一句话"},
                     "id": {"type": "string", "description": "插件 id，小写字母数字点横线"},
                     "name": {"type": "string"},
                     "description": {"type": "string"},
                     "needNotification": {"type": "boolean"},
-                    "actions": {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "string"}, "title": {"type": "string"}}, "required": ["id", "title"]}, "description": "动作按钮列表，至少一个"},
+                    "actions": {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "string"}, "title": {"type": "string"}}, "required": ["id", "title"]}, "description": "动作按钮列表，可选"},
+                    "contributes": {"type": "object", "description": "界面贡献声明，可选键 pages/menuEntries/dockEntries/homeSections/detailModules/readerActions/settingsSections，结构见系统提示词"},
                     "script": {"type": "string", "description": "ES5 JavaScript 源码"}
                 """,
-                required = listOf("summary", "id", "name", "actions", "script"),
+                required = listOf("summary", "id", "name", "script"),
             ),
         ))
     }
@@ -300,14 +301,36 @@ light/dark 可选键：surface、background、surfaceVariant、onPrimary、secon
 args: {"hideHomeSections": ["区块标题"], "showHomeSections": ["区块标题"], "hideDescription": true, "hideComments": false}
 只写要改的键。首页区块名必须【逐字】使用"当前真实区块"列表里的标题，不要翻译或简繁转换。
 
-# write_plugin —— 写脚本插件
-args: {"id": "小写字母数字点横线", "name": "插件名", "description": "...", "needNotification": false, "actions": [{"id": "action_id", "title": "按钮标题"}], "script": "JS 源码"}
-脚本运行环境：ES5 沙箱，全局只有 aura 对象：
-- aura.log("文本") 写日志
-- aura.notify("标题", "内容") 发系统通知（需 needNotification=true 声明权限）
-- aura.setPref("key", "value") / aura.getPref("key") 私有存储
-脚本必须给 actions 里每个 id 定义同名全局函数，例如 function action_id() { aura.log("hi") }
-脚本无网络、无 Java 访问，指令数超限会终止。
+# write_plugin —— 写脚本插件（可带界面）
+args: {"id": "小写字母数字点横线", "name": "插件名", "description": "...", "needNotification": false, "actions": [...], "contributes": {...}, "script": "JS 源码"}
+actions 和 contributes 至少写一个。想改界面就用 contributes——这是改阅读器/详情页/首页的正确方式。
+
+脚本运行环境：ES5 沙箱（无箭头函数无模板字符串无 let/const，用 function 和 var），全局 aura 对象：
+- aura.log("文本") / aura.notify("标题","内容")（需 needNotification=true）
+- aura.setPref("key","value") / aura.getPref("key") 私有存储
+- aura.history() 阅读历史数组
+- aura.openPage("页面id") 打开本插件页面
+- aura.catalogSearch(source, query, page) / aura.catalogHome(source) 漫画数据（source: "JM"/"Bika"/"Copy"）
+- aura.httpGet(url) 联网（需网络权限，慎用）
+
+# contributes 界面贡献（插件能力核心）
+"contributes": {
+  "pages": [{"id":"mypage","title":"页面名","level":"top"}],   // level: top 进底栏，省略为副页面
+  "menuEntries": [{"id":"e1","title":"菜单名","page":"mypage"}],   // 更多菜单入口
+  "dockEntries": [{"id":"d1","title":"底栏名","page":"mypage"}],   // 直接进底栏
+  "homeSections": [{"id":"sec1","title":""}],     // 首页区块
+  "detailModules": [{"id":"mod1","title":"模块名"}],   // 详情页模块
+  "readerActions": [{"id":"act1","title":"按钮名"}],   // 阅读器工具栏按钮——改阅读器就用它
+  "settingsSections": [{"id":"set1","title":"设置区名"}]
+}
+
+脚本契约函数（ES5 写法）：
+- 每个 pages 项：function page_<id>() 返回声明式组件树
+- 每个 homeSections/detailModules/settingsSections 项：function block_<id>() 返回组件树
+- 交互事件统一：function onEvent(action, payload)，action 是按钮的 action 或 "input:输入框id"/"switch:开关id"；readerActions 的点击也会到这里（action 就是 readerAction 的 id）
+- 组件树 JSON：{"type":"column","spacing":4,"children":[...]}；可用 type：column/row/text/button/textButton/card/spacer/divider/input/switch/image。text 可带 style（titleLarge/titleMedium/bodyLarge/bodyMedium）；button 带 title+action+fill；input 带 id+hint+value；switch 带 id+title+checked；image 带 url+width+height
+
+用户说"给阅读器加XX功能/按钮"→ 用 readerActions；"做个XX页面"→ pages+menuEntries；"在详情页加XX"→ detailModules。写完提示用户去插件页启用查看效果。
 
 # 当前布局状态
 $layout
@@ -509,9 +532,12 @@ object AiPatchApplier {
             val actionId = obj.str("id").takeIf { it.isNotBlank() } ?: return@mapNotNull null
             actionId to obj.str("title").ifBlank { actionId }
         }.orEmpty().distinctBy { it.first }.take(8)
-        require(actions.isNotEmpty()) { "插件至少需要一个动作按钮" }
+        val contributes = args["contributes"] as? JsonObject
+        require(actions.isNotEmpty() || (contributes != null && contributes.isNotEmpty())) {
+            "插件至少需要动作按钮或界面贡献（contributes）之一"
+        }
         actions.forEach { (actionId, _) ->
-            require(script.contains("function $actionId") || script.contains("function onAction")) {
+            require(script.contains("function $actionId") || script.contains("function onAction") || script.contains("function onEvent")) {
                 "脚本缺少 function $actionId()"
             }
         }
@@ -530,13 +556,18 @@ object AiPatchApplier {
             if (needNotification) {
                 putJsonArray("permissions") { add(JsonPrimitive("SystemNotifications")) }
             }
-            putJsonArray("actions") {
-                actions.forEach { (actionId, title) ->
-                    add(buildJsonObject {
-                        put("id", actionId)
-                        put("title", title)
-                    })
+            if (actions.isNotEmpty()) {
+                putJsonArray("actions") {
+                    actions.forEach { (actionId, title) ->
+                        add(buildJsonObject {
+                            put("id", actionId)
+                            put("title", title)
+                        })
+                    }
                 }
+            }
+            if (contributes != null && contributes.isNotEmpty()) {
+                put("contributes", contributes)
             }
         }
         val zipBytes = buildZip(mapOf("plugin.json" to manifest.toString(), "main.js" to script))
