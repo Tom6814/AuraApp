@@ -1961,6 +1961,37 @@ private fun ComicReaderScreen(
             .onSuccess { allChapters = it.chapters }
     }
 
+    // 运行时状态上报：插件/AI 可读"当前在读什么"（aura.runtime 真相源）
+    val chapterIndex = allChapters.indexOfFirst { it.id == chapterSummary.id }
+    fun pushRuntime(page: Int) {
+        RuntimeState.updateReader(
+            RuntimeState.ReaderSnapshot(
+                inReader = true,
+                source = comic.source.name,
+                comicId = comic.id,
+                comicTitle = comic.title,
+                chapterId = chapterSummary.id,
+                chapterTitle = chapterSummary.title,
+                chapterIndex = chapterIndex,
+                chapterCount = allChapters.size,
+                pageIndex = page,
+                pageCount = chapter?.pages?.size ?: 0,
+                pageMode = pageModeState,
+            )
+        )
+    }
+    LaunchedEffect(chapter?.id, chapterIndex, allChapters.size, pageModeState) {
+        pushRuntime(if (pagedMode) pagerState.currentPage else listState.firstVisibleItemIndex)
+    }
+    LaunchedEffect(pagerState.currentPage, listState.firstVisibleItemIndex) {
+        if (chapter != null) {
+            pushRuntime(if (pagedMode) pagerState.currentPage else listState.firstVisibleItemIndex)
+        }
+    }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose { RuntimeState.clearReader() }
+    }
+
     LaunchedEffect(chapterSummary.id) {
         loading = true
         error = null

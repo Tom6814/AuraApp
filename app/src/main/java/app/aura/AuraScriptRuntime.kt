@@ -58,6 +58,15 @@ object AuraScriptRuntime {
 
         /** 调用 WASM 导出函数。参数 JSON {key,fn,args:[int]}，返回数值字符串。 */
         fun wasmCall(payload: String): String = "0"
+
+        /** 运行时状态快照 JSON（当前阅读器/标记等）。 */
+        fun runtime(): String = "{}"
+
+        /** 给当前章节打标记。payload JSON {note}，返回结果 JSON。 */
+        fun addMark(payload: String): String = org.json.JSONObject().put("error", "宿主不支持标记").toString()
+
+        /** 当前章节标记列表 JSON 数组。 */
+        fun listMarks(): String = "[]"
     }
 
     sealed interface InvokeResult {
@@ -122,6 +131,22 @@ object AuraScriptRuntime {
             setReaderSetting: function(key, value) {
                 var result = _host_call('setReaderSetting', JSON.stringify({key: key, value: value}));
                 if (result !== null && result !== undefined && result !== '') { throw new Error(String(result)); }
+            },
+            runtime: function() {
+                var raw = _host_call('runtime', '');
+                try { return JSON.parse(raw || '{}'); } catch (e) { return {}; }
+            },
+            addMark: function(note) {
+                var raw = _host_call('addMark', JSON.stringify({note: String(note || '')}));
+                try {
+                    var r = JSON.parse(raw || '{}');
+                    if (r.error) throw new Error(String(r.error));
+                    return r;
+                } catch (e) { throw new Error(String(e && e.message || e)); }
+            },
+            listMarks: function() {
+                var raw = _host_call('listMarks', '');
+                try { return JSON.parse(raw || '[]'); } catch (e) { return []; }
             },
             httpGet: function(url) {
                 var result = _host_call('httpGet', String(url));
@@ -320,6 +345,9 @@ object AuraScriptRuntime {
             "catalogHome" -> bridge.catalogHome(payload.orEmpty())
             "readerSettings" -> bridge.readerSettings()
             "setReaderSetting" -> bridge.setReaderSetting(payload.orEmpty())
+            "runtime" -> bridge.runtime()
+            "addMark" -> bridge.addMark(payload.orEmpty())
+            "listMarks" -> bridge.listMarks()
             else -> "未知宿主接口：$name"
         }
     }
@@ -382,6 +410,26 @@ class ScriptPluginHostBridge(
             kotlinx.coroutines.runBlocking { provider(json.optString("source", "JM")) }
         }.getOrDefault("[]")
     }
+
+    override fun runtime(): String = RuntimeState.snapshotJson(appContext)
+
+    override fun addMark(payload: String): String {
+        return try {
+            val note = org.json.JSONObject(payload).optString("note")
+            require(note.isNotBlank()) { "标记内容为空" }
+            val result = RuntimeState.addMark(appContext, note)
+            // 平台级反馈：标记成功必须让用户看得见——零反馈会被当成坏了
+            val page = result.optInt("pageIndex") + 1
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                android.widget.Toast.makeText(appContext, "已标记第 $page 页", android.widget.Toast.LENGTH_SHORT).show()
+            }
+            result.toString()
+        } catch (e: Exception) {
+            org.json.JSONObject().put("error", e.message ?: "标记失败").toString()
+        }
+    }
+
+    override fun listMarks(): String = RuntimeState.marksJson(appContext).toString()
 
     override fun readerSettings(): String {
         return org.json.JSONObject()

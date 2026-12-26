@@ -289,6 +289,17 @@ class NativeMascotView @JvmOverloads constructor(
                             val mj = org.json.JSONObject(text)
                             val rig = mj.optJSONObject("rig") ?: org.json.JSONObject().also { mj.put("rig", it) }
                             if (!rig.has("lattice")) rig.put("lattice", latticeSetting())
+                            // 水印 logo 全由 Path2D 描边绘制——shim 无法实现描边原语，
+                            // 残缺渲染成白环糊在角色脸上（用户实拍瑕疵），原生通路禁用水印层
+                            runCatching {
+                                val meta = mj.optJSONObject("meta")
+                                if (meta != null) {
+                                    val wm = meta.optJSONObject("watermark")
+                                    if (wm != null) wm.put("kind", "none") else meta.put("watermark", org.json.JSONObject().put("kind", "none"))
+                                } else {
+                                    mj.put("watermark", org.json.JSONObject.NULL)
+                                }
+                            }
                             mj.toString()
                         }.getOrDefault(text)
                     }
@@ -323,10 +334,13 @@ class NativeMascotView @JvmOverloads constructor(
                 val rgba = ByteArray(w * h * 4)
                 for (i in pixels.indices) {
                     val p = pixels[i]
-                    rgba[i * 4] = (p shr 16 and 0xFF).toByte()
-                    rgba[i * 4 + 1] = (p shr 8 and 0xFF).toByte()
-                    rgba[i * 4 + 2] = (p and 0xFF).toByte()
-                    rgba[i * 4 + 3] = (p ushr 24).toByte()
+                    val a = p ushr 24
+                    // livliv 用预乘 alpha 混合（ONE, ONE_MINUS_SRC_ALPHA + UNPACK_PREMULTIPLY）——
+                    // getPixels 给的是直 alpha，边缘半透明像素不预乘会泛白（嘴/眼白环瑕疵真凶）
+                    rgba[i * 4] = ((p shr 16 and 0xFF) * a / 255).toByte()
+                    rgba[i * 4 + 1] = ((p shr 8 and 0xFF) * a / 255).toByte()
+                    rgba[i * 4 + 2] = ((p and 0xFF) * a / 255).toByte()
+                    rgba[i * 4 + 3] = a.toByte()
                 }
                 val alpha = ByteArray(w * h)
                 for (i in 0 until w * h) alpha[i] = rgba[i * 4 + 3]

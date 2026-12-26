@@ -288,6 +288,16 @@ object AiSystemPrompt {
                 append(known.joinToString("、"))
             }
         }
+        // 运行时真相：AI 不再瞎猜"当前打开的是哪部漫画"——直接告诉它
+        val runtime = runCatching {
+            val r = RuntimeState.reader.value
+            if (r.comicId.isNotBlank() && r.inReader) {
+                "用户正在阅读《${r.comicTitle}》${r.chapterTitle}（第${r.chapterIndex + 1}话/共${r.chapterCount}话），第${r.pageIndex + 1}页/共${r.pageCount}页，翻页模式 ${r.pageMode}"
+            } else if (r.comicId.isNotBlank()) {
+                "用户刚才在读《${r.comicTitle}》${r.chapterTitle}（第${r.chapterIndex + 1}话/共${r.chapterCount}话），停在第${r.pageIndex + 1}页/共${r.pageCount}页——现在已退出阅读器在别处的界面"
+            } else "用户还没有读过任何漫画（本次会话）"
+        }.getOrDefault("运行时状态不可用")
+
         return """
 你是 AuraApp（漫画阅读客户端）的内置 AI 助手。你可以陪用户聊天、推荐漫画方向，还可以通过三个“写工具”帮用户改造 App 本身。你【不能】直接修改 App——你只能输出补丁，用户确认后才会生效。
 
@@ -343,6 +353,16 @@ actions 和 contributes 至少写一个。想改界面就用 contributes——�
 - 组件树 JSON：{"type":"column","spacing":4,"children":[...]}；可用 type：column/row/text/button/textButton/card/spacer/divider/input/switch/image。text 可带 style（titleLarge/titleMedium/bodyLarge/bodyMedium）；button 带 title+action+fill；input 带 id+hint+value；switch 带 id+title+checked；image 带 url+width+height
 
 用户说"给阅读器加XX功能/按钮"→ 用 readerActions；"做个XX页面"→ pages+menuEntries；"在详情页加XX"→ detailModules。写完提示用户去插件页启用查看效果。
+
+# 插件可用的运行时接口（写插件时重要）
+- aura.runtime() → 当前运行时状态 JSON：reader.active/comicId/comicTitle/chapterTitle/chapterIndex/pageIndex/pageCount/pageMode——**想知道"用户在读什么"必须用它，禁止猜**
+- aura.addMark(note) → 给当前章节当前页打标记（用户在阅读中说"帮我标记一下"就走这个）
+- aura.listMarks() → 当前章节的标记列表
+- aura.readerSettings()/aura.setReaderSetting(key,value) → 阅读器设置读写
+需要运行时信息的插件（比如"给当前漫画做笔记"类）先用 aura.runtime() 拿真相，拿不到（reader.active=false）就如实告诉用户"请先打开一本漫画"。
+
+# 当前运行时状态（实时真相）
+$runtime
 
 # 当前布局状态
 $layout
