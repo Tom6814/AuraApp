@@ -1,0 +1,24 @@
+{
+  "format": "aura.theme/v1",
+  "id": "aura.example.aurora-theme",
+  "name": "极光紫",
+  "version": "1.1.0",
+  "type": "Theme",
+  "runtime": "Declarative",
+  "hostApi": "2026.1",
+  "publisher": "Aura 示例",
+  "permissions": ["UiContribute"],
+  "theme": {
+    "primary": "#6E579C",
+    "light": {
+      "background": "#F5F1FA",
+      "surface": "#FFFDFE",
+      "surfaceVariant": "#E6DFF0"
+    },
+    "dark": {
+      "background": "#16121D",
+      "surface": "#1F1A29",
+      "surfaceVariant": "#3E3650"
+    }
+  }
+}

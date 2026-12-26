@@ -69,9 +69,8 @@
 
 对 AuraApp 的启发：
 
-- 插件第一优先级应是声明式主题/布局/数据源；
-- 不能一开始开放任意 APK、DEX、远程 JS 执行；
-- 如果未来支持代码插件，必须签名、权限声明、版本兼容、安装确认和回滚。
+- 即便用户目标是高自由度脚本插件，宿主也必须提供权限声明、隔离、审计、安装确认和回滚；
+- 自由不应等同于无边界执行：敏感能力要显式授权，账号凭据和 API Key 不应暴露给脚本。
 
 ### Mihon/Tachiyomi 扩展模式
 
@@ -85,8 +84,8 @@
 
 对 AuraApp 的启发：
 
-- 如果未来做第三方数据源生态，工程量相当于一个完整插件平台，不是小功能；
-- 第一阶段先内建插件化和声明式数据源更现实。
+- 第三方数据源/脚本生态工程量相当于一个完整插件平台，不是小功能；
+- 第一阶段应先做宿主 registry、权限模型和脚本 runtime 地基，再开放本地脚本导入。
 
 ## 3. Compose / 多平台
 
@@ -137,34 +136,37 @@
 - FFI 边界越大，维护成本越高；
 - 图片/压缩包/下载流水线这种边界清晰的能力最适合先迁移。
 
-## 5. Live2D / Rive
+## 5. Livliv
 
-### Live2D SDK License
+### Livliv Player
 
-链接：<https://www.live2d.com/en/sdk/license/>
+链接：<https://github.com/livliv-dev/player>
 
 关键结论：
 
-- 开发验证可免费开始；
-- 发布使用 SDK 的内容通常需要 Publication License；
-- 个人和小规模企业可能有豁免，但 Expandable Application 等情况需单独确认；
-- 发布前至少需要考虑协议流程。
+- Livliv Player 是轻量 WebGL2 角色播放器，约 57 KB gzip；
+- 支持 `.livliv`、VRM、PNGTuber、分层 PSD 等角色形态；
+- 支持呼吸、眨眼、视线跟随、音频/视频/麦克风驱动的口型；
+- Player 许可证为 Apache-2.0；
+- 内置/官方角色资源可能有单独授权要求，不能简单等同于 player 本体许可证；
+- 当前主要是 Web/TypeScript 技术栈，不是原生 Android SDK。
+
+### Livliv 文档
+
+链接：<https://livliv.ai/docs>
+
+关键结论：
+
+- Livliv 可以把单张角色图或短描述生成会动的 2D 角色；
+- `.livliv` 是后续插件化/自定义看板娘的重要格式候选；
+- Android 集成路径需要单独验证：WebView/WebGL 容器成本最低，原生桥接长期更好但成本高。
 
 对 AuraApp 的启发：
 
-- Live2D 不能当作“随便加一个库”处理；
-- 如果用户可导入模型或应用可扩展，授权问题更复杂；
-- 需要先做 `MascotRenderer` 抽象，避免锁定。
-
-### Rive Android
-
-链接：<https://rive.app/docs/runtimes/android/android>
-
-关键结论：
-
-- Rive 有面向 Compose 的新 API；
-- 更贴近 App UI 动画和交互；
-- 可作为看板娘低风险替代方案。
+- 用户已明确不使用 Live2D，应沿 Livliv 方向设计；
+- 必须先抽象 `MascotRenderer`，为低端机保留静态立绘/轻量动画降级；
+- Android 7/低端机上不能把 WebGL 看板娘当作无成本能力；
+- 角色资源发布前必须确认授权，尤其是自定义角色或内置角色再分发。
 
 ## 6. JM-Aura 代码调研结论
 
@@ -195,13 +197,13 @@
 - Liquid Glass 实现改编自 Glisse，MIT license；
 - Android 14+ 可走 RuntimeShader/GPU；
 - Android 14 以下有 CPU fallback，但低端机成本高；
-- 可用于 AuraApp，但必须做质量分级和使用范围限制。
+- 可用于 AuraApp 的后续可选实验材质，但默认主题不使用，必须做质量分级和使用范围限制。
 
 ## 8. 当前最重要的调研判断
 
 1. AuraApp 不应做“WebView 套壳”，否则无法实现本地模式、插件、阅读器性能和 AI 工具层。
 2. 不应内嵌 Python 爬虫库，虽然快但违背低占用目标。
-3. 不应一开始开放任意代码插件，安全问题会反噬整个项目。
+3. 用户脚本插件是核心目标，但必须通过宿主 bridge、权限模型和沙箱控制代价，不能裸奔执行。
 4. Rust 有价值，但应放在高性能核心，而不是强行替代 Kotlin 产品层。
-5. Liquid Glass 可以作为差异化视觉，但必须按设备能力降级。
-6. Live2D 是产品吸引力，也是授权/性能风险，必须先抽象并确认许可路径。
+5. Liquid Glass 可以作为后续差异化视觉实验，但默认不使用，且必须按设备能力降级。
+6. Livliv 是看板娘方向，但移动端集成和角色授权仍需验证，必须先抽象并保留降级实现。

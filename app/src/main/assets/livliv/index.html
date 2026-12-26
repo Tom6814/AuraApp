@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="zh">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden }
+  canvas { display: block; width: 100%; height: 100% }
+  #diag { display: none }
+</style>
+<canvas id="stage"></canvas>
+<div id="diag">init</div>
+<script type="module">
+  const diag = (t) => {
+    document.getElementById('diag').textContent = t
+    if (window.AuraHost && window.AuraHost.onMascotDiag) window.AuraHost.onMascotDiag(t)
+  }
+  try {
+    // 先探 WebGL2 能力
+    const probe = document.createElement('canvas')
+    const gl = probe.getContext('webgl2')
+    if (!gl) {
+      diag('no-webgl2')
+      if (window.AuraHost) window.AuraHost.onMascotError('这台设备不支持 WebGL2')
+    } else {
+      diag('webgl2-ok ' + gl.getParameter(gl.RENDERER))
+      // 模拟器 llvmpipe/swiftshader 下 chromium 合成 WebGL 画布上屏会丢内容（framebuffer 正常）。
+      // 检测到这这两个环境时用 2D 画布逐帧镜像兜底；真机 GPU 不触发，零成本。
+      let needMirror = false
+      try {
+        const dbg = gl.getExtension('WEBGL_debug_renderer_info')
+        const renderer = String(dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER))
+        needMirror = /llvmpipe|swiftshader|Android Emulator/i.test(renderer)
+      } catch (e) {}
+      const { Player } = await import('./player/index.js')
+      diag('player-imported')
+      const canvas = document.getElementById('stage')
+      // WebView 里百分比高度链不可靠——显式喂窗口尺寸
+      const fitSize = () => {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2)
+        canvas.style.width = window.innerWidth + 'px'
+        canvas.style.height = window.innerHeight + 'px'
+        canvas.width = Math.round(window.innerWidth * dpr)
+        canvas.height = Math.round(window.innerHeight * dpr)
+      }
+      fitSize()
+      window.addEventListener('resize', fitSize)
+      const player = new Player(canvas)
+      // 聊天横幅取景：头部特写（官方为聊天场景推荐的构图）
+      player.view.head = true
+      player.view.zoom = 1.35
+      window.player = player
+      window.auraMascot = {
+        ready: false,
+        speak(level) { player.params.mouthOpen = Math.max(0, Math.min(1, level || 0)) },
+        stopSpeak() { player.params.mouthOpen = 0 },
+        expression(id) { try { player.setExpression(id) } catch (e) {} },
+        act(id) {
+          // livliv 没有 act()——真实交互是 poke 物理戳 + setExpression 表情
+          try {
+            const exprs = ['smile', 'shy', 'angry', 'sad']
+            if (id && exprs.includes(id)) {
+              player.setExpression(id)
+              setTimeout(() => { try { player.setExpression(null) } catch (e) {} }, 2600)
+            } else {
+              // 随机戳 upper 区域不同方向 + 随机表情，保证肉眼可见
+              const dir = Math.random() < 0.5 ? -1 : 1
+              player.poke(0.5 + dir * 0.12, 0.3 + Math.random() * 0.15, 1.6)
+              const ex = exprs[Math.floor(Math.random() * exprs.length)]
+              player.setExpression(ex)
+              setTimeout(() => { try { player.setExpression(null) } catch (e) {} }, 2600)
+            }
+          } catch (e) {}
+        },
+        expressions() { try { return JSON.stringify(player.expressions || []) } catch (e) { return '[]' } }
+      }
+      diag('loading-model')
+      player.load('./character/model.json').then(() => {
+        window.auraMascot.ready = true
+        diag('model-ready' + (needMirror ? ' mirror' : ''))
+        if (needMirror) {
+          // 主题色实底：url ?bg=rrggbb 由宿主传入；镜像不透明以盖住底下的 webgl 画布
+          // （webgl 画布不能挪出屏幕——chromium 对屏外画布做渲染剔除，动画会冻结）
+          const bgm = (location.search.match(/bg=([0-9a-fA-F]{6})/) || [])[1]
+          const bg = bgm ? '#' + bgm : '#ffffff'
+          document.body.style.background = bg
+          const mirror = document.createElement('canvas')
+          mirror.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;pointer-events:none'
+          document.body.appendChild(mirror)
+          const fitMirror = () => { mirror.width = canvas.width; mirror.height = canvas.height }
+          fitMirror()
+          window.addEventListener('resize', fitMirror)
+          const mctx = mirror.getContext('2d')
+          const tick = () => {
+            if (mirror.width !== canvas.width || mirror.height !== canvas.height) fitMirror()
+            try {
+              mctx.fillStyle = bg
+              mctx.fillRect(0, 0, mirror.width, mirror.height)
+              mctx.drawImage(canvas, 0, 0)
+            } catch (e) {}
+            requestAnimationFrame(tick)
+          }
+          tick()
+        }
+        // 像素探针：3 秒后重读帧缓冲，判断是 GL 没画还是合成没显示
+        setTimeout(() => {
+          try {
+            const glc = canvas
+            const gl2 = player.gl || null
+            // 用 2d 画布截读：webgl 画布直接 drawImage 可读
+            const probe = document.createElement('canvas')
+            probe.width = 100; probe.height = 100
+            const ctx = probe.getContext('2d')
+            ctx.drawImage(glc, glc.width/2-50, glc.height/2-50, 100, 100, 0, 0, 100, 100)
+            const data = ctx.getImageData(0, 0, 100, 100).data
+            let sum = 0, alpha = 0
+            for (let i = 0; i < data.length; i += 4) { sum += data[i]+data[i+1]+data[i+2]; alpha += data[i+3] }
+            diag('probe rgb=' + Math.round(sum/(100*100*3)) + ' a=' + Math.round(alpha/(100*100)))
+          } catch (e) { diag('probe-fail ' + (e && e.message || e)) }
+        }, 3000)
+        if (window.AuraHost && window.AuraHost.onMascotReady) window.AuraHost.onMascotReady()
+      }).catch((e) => {
+        diag('model-fail ' + (e && e.message || e))
+        if (window.AuraHost && window.AuraHost.onMascotError) window.AuraHost.onMascotError('模型加载失败：' + (e && e.message || e))
+      })
+    }
+  } catch (e) {
+    diag('boot-fail ' + (e && e.message || e))
+    if (window.AuraHost && window.AuraHost.onMascotError) window.AuraHost.onMascotError(String(e && e.message || e))
+  }
+</script>

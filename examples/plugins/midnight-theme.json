@@ -1,0 +1,24 @@
+{
+  "format": "aura.theme/v1",
+  "id": "aura.example.midnight-theme",
+  "name": "午夜蓝",
+  "version": "1.0.0",
+  "type": "Theme",
+  "runtime": "Declarative",
+  "hostApi": "2026.1",
+  "publisher": "Aura 示例",
+  "permissions": ["UiContribute"],
+  "theme": {
+    "primary": "#3D5A80",
+    "light": {
+      "background": "#EDF1F7",
+      "surface": "#FAFCFF"
+    },
+    "dark": {
+      "primary": "#9BB8D9",
+      "background": "#0E1319",
+      "surface": "#161D26",
+      "surfaceVariant": "#2C3A4A"
+    }
+  }
+}

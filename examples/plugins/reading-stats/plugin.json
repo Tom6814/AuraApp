@@ -1,0 +1,68 @@
+{
+  "id": "demo.reading-stats",
+  "name": "阅读统计",
+  "version": "1.0.0",
+  "type": "Script",
+  "main": "main.js",
+  "description": "示例：纯脚本声明式页面，统计你的阅读历史",
+  "permissions": [
+    "SystemNotifications"
+  ],
+  "contributes": {
+    "pageOverrides": [
+      {
+        "page": "detail",
+        "order": 100
+      }
+    ],
+    "pages": [
+      {
+        "id": "stats",
+        "title": "阅读统计",
+        "level": "top"
+      }
+    ],
+    "menuEntries": [
+      {
+        "id": "stats-entry",
+        "title": "阅读统计",
+        "page": "stats"
+      }
+    ],
+    "homeSections": [
+      {
+        "id": "stats-banner",
+        "title": ""
+      }
+    ],
+    "detailModules": [
+      {
+        "id": "detail-note",
+        "title": "阅读笔记"
+      }
+    ],
+    "readerActions": [
+      {
+        "id": "mark_reading",
+        "title": "标记"
+      }
+    ],
+    "settingsSections": [
+      {
+        "id": "stats-settings",
+        "title": "阅读统计设置"
+      }
+    ],
+    "dockEntries": [
+      {
+        "id": "stats-dock",
+        "title": "统计",
+        "page": "stats"
+      }
+    ]
+  },
+  "format": "aura.script/v1",
+  "runtime": "JavaScript",
+  "hostApi": "2026.1",
+  "entry": "main.js"
+}

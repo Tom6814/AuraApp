@@ -1,0 +1,23 @@
+{
+  "id": "demo.ext-source",
+  "name": "演示数据源",
+  "version": "1.0.0",
+  "type": "Script",
+  "main": "main.js",
+  "description": "示例：纯脚本实现的数据源插件，注册后出现在数据源选择器",
+  "permissions": [
+    "Network"
+  ],
+  "contributes": {
+    "sources": [
+      {
+        "id": "demosrc",
+        "name": "演示源"
+      }
+    ]
+  },
+  "format": "aura.script/v1",
+  "runtime": "JavaScript",
+  "hostApi": "2026.1",
+  "entry": "main.js"
+}

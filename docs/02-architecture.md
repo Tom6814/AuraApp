@@ -5,10 +5,10 @@
 AuraApp 的架构必须同时满足六个约束：
 
 1. Aura 模式与本地模式共享大部分 UI 和业务逻辑。
-2. 本地模式能直连 JM/Bika，而不依赖 JM-Aura 服务端。
+2. Aura 模式与本地模式共享同一套 JM/Bika/拷贝漫画直连数据面核心；Aura 服务端只承担控制面与跨设备能力，不作为默认图片/目录代理。
 3. Android 优先，但核心边界能迁移到 Compose Multiplatform。
 4. 低端设备低内存、低电量、低启动成本。
-5. 插件系统未来能影响数据源、布局和功能，而不是事后硬改。
+5. 插件系统未来能影响数据源、脚本逻辑、布局和功能，而不是事后硬改。
 6. AI 看板娘能通过统一工具层调用能力，而不是直接散落调用 UI 或网络代码。
 
 ## 2. 推荐技术栈
@@ -44,13 +44,14 @@ AuraApp 的架构必须同时满足六个约束：
 ┌────────────────────────────────────────────────────────────┐
 │ core-domain                                                │
 │  统一实体、用例、能力模型、错误模型、分页模型、权限模型         │
-│  CatalogProvider / AccountProvider / ReaderProvider         │
+│  CatalogProvider / NovelProvider / AccountProvider          │
 │  DownloadProvider / LibraryProvider / CommunityProvider     │
 └────────────────────────────────────────────────────────────┘
               │                              │
 ┌─────────────────────────────┐  ┌────────────────────────────┐
-│ provider-aura               │  │ provider-local             │
-│  JM-Aura REST/MCP/同步       │  │ 直连 JM/Bika 协议、账号态     │
+│ provider-aura（控制面）      │  │ provider-local（数据面）    │
+│  Aura auth/sync/community    │  │ 直连 JM/Bika/拷贝漫画漫画/小说/下载  │
+│  MCP/server downloads        │  │ 上游账号态、缓存、反置乱     │
 └─────────────────────────────┘  └────────────────────────────┘
               │                              │
 ┌────────────────────────────────────────────────────────────┐
@@ -70,17 +71,25 @@ UI 和功能层不直接关心当前是 Aura 模式还是本地模式，只依�
 
 ```kotlin
 interface CatalogProvider {
-    suspend fun capabilities(): SourceCapabilities
-    suspend fun search(query: String, page: Int): PagedResult<ComicSummary>
-    suspend fun comic(id: String): ComicDetail
-    suspend fun chapter(id: String): ChapterDetail
+    suspend fun capabilities(): ProviderCapabilities
+    suspend fun search(source: ContentSource, query: String, page: Int): PagedResult<ComicSummary>
+    suspend fun comic(source: ContentSource, id: String): ComicDetail
+    suspend fun chapter(source: ContentSource, id: String): ChapterDetail
+}
+
+interface NovelProvider {
+    suspend fun list(source: ContentSource, page: Int): PagedResult<NovelSummary>
+    suspend fun search(source: ContentSource, query: String, page: Int): PagedResult<NovelSummary>
+    suspend fun novel(source: ContentSource, id: String): NovelDetail
+    suspend fun chapter(source: ContentSource, id: String, language: String = "tw"): NovelChapter
 }
 
 interface AccountProvider {
-    suspend fun login(credentials: Credentials): AccountSession
-    suspend fun favorites(page: Int): PagedResult<ComicSummary>
-    suspend fun setFavorite(id: String, favorite: Boolean)
-    suspend fun checkin(): CheckinResult
+    suspend fun state(source: ContentSource): UpstreamAccountState
+    suspend fun bind(source: ContentSource, credentials: Credentials): UpstreamAccountState
+    suspend fun favorites(source: ContentSource, page: Int): PagedResult<ComicSummary>
+    suspend fun setFavorite(source: ContentSource, id: String, favorite: Boolean)
+    suspend fun checkin(source: ContentSource): CheckinResult
 }
 
 interface LibraryProvider {
@@ -88,6 +97,15 @@ interface LibraryProvider {
     suspend fun saveHistory(entry: ReadingHistory)
     suspend fun readerSettings(): ReaderSettings
     suspend fun saveReaderSettings(settings: ReaderSettings)
+}
+
+interface ClientProviderBundle {
+    val mode: ClientMode
+    val catalog: CatalogProvider
+    val novel: NovelProvider
+    val account: AccountProvider
+    val library: LibraryProvider
+    val aura: AuraControlPlane? // 本地模式为 null
 }
 ```
 
@@ -105,20 +123,32 @@ data class ProviderCapabilities(
 )
 ```
 
-### Aura Provider
+### Aura Provider（控制面）
 
-- 通过 JM-Aura REST API 实现大部分功能。
-- AI 工具层可优先调用服务端 MCP 能力。
-- 阅读历史、阅读器设置和社区/投票依赖服务端。
-- 服务器 ZIP 下载任务仅在此模式存在。
-- 需要补移动端 token、manifest、任务列表、批量同步等 API，详见 [06-backend-api-needs](06-backend-api-needs.md)。
+Aura 模式不是“所有请求都走服务端”。它应由两个 provider 组合而成：
 
-### Local Provider
+- **数据面**：复用 `provider-local` 直连 JM/Bika/拷贝漫画，负责首页、搜索、详情、章节、阅读图片、本地下载和上游公开内容；
+- **控制面**：连接固定官方 JM-Aura 服务端 `https://web2.jmco.cc`，负责 manifest/auth/refresh、阅读历史同步、阅读器设置同步、社区、投票、爱发电、AI/MCP 和服务器代下载任务。
 
-- 直连 JM/Bika，复制 JM-Aura 服务端中的上游访问逻辑。
-- 用户直接登录 JM/Bika，凭据只保存在本机并加密。
-- 历史、设置、书架、下载默认保存在本机。
-- 不支持真正的共享社区/投票/服务端统计。
+设计约束：
+
+- 不提供任意自建服务器切换，只连接固定官方服务端；
+- 服务端 catalog/image proxy 保留为兼容与回退路径，不作为默认高性能路径；
+- 直连上游会让上游/图床看到用户 IP，客户端应提供直连/代理策略或至少自动回退；
+- Aura 登录采用“登录 JM 账号”流程：服务端验证 JM 上游凭据后自动创建/更新 Aura 用户投影；客户端不展示单独 Aura 注册流程；
+- 选择 Aura 模式后必须先登录，成功前不得进入浏览、书架、下载、插件等功能；
+- Aura 账号和 JM/哔咔/拷贝上游账号必须拆开建模，不能混为一个 `AccountProvider`；
+- 服务器代下载任务和 App 本地下载任务是两套任务，不能在 UI/数据模型里混成一个列表；
+- 需要补移动端 token、manifest、任务列表、批量同步等 API，详见 [06-backend-api-needs](06-backend-api-needs.md) 与 [09-official-server-api-request](09-official-server-api-request.md)。
+
+### Local Provider（数据面）
+
+- 直连 JM/Bika/拷贝漫画，复制 JM-Aura 服务端中的上游访问逻辑；
+- 同时作为本地模式完整数据面和 Aura 模式默认数据面；
+- 本地模式下用户直接登录 JM/Bika/拷贝，凭据只保存在本机并加密；
+- Aura 模式下 JM 身份随登录自动可用；哔咔/拷贝优先继承服务端已有绑定，缺失或过期时再要求绑定/修复；
+- 本地模式的历史、设置、书架、下载默认保存在本机；
+- 不支持真正的共享社区/投票/服务端统计；
 - AI 工具层调用本地工具实现。
 
 ## 5. Rust 核心的合理边界
@@ -149,6 +179,7 @@ JM-Aura 当前 Rust 后端已经有以下成熟实现，可作为 AuraApp 的协
 
 - JM token、AES 解密、动态域名服务、域名测速/故障切换；
 - 哔咔签名、认证、API 基础请求；
+- 拷贝漫画镜像域名轮换、官方客户端伪装回退、章节分组与图片顺序解析；
 - JM 图片反置乱算法、缩略图、JPEG/PNG 转码；
 - 上游缓存、single-flight、SWR 思想；
 - MCP 工具清单和调用语义。
