@@ -144,14 +144,24 @@ object AuraScriptRuntime {
             cx.evaluateString(scope, script, "main.js", 1, null)
             var candidate = ScriptableObject.getProperty(scope, function)
             var effectiveArgument = argument
+            var useEventConvention = false
             if (candidate !is Function && function != "onAction") {
                 candidate = ScriptableObject.getProperty(scope, "onAction")
                 effectiveArgument = function
             }
             if (candidate !is Function) {
-                return InvokeResult.Error("插件没有定义 $function() 或 onAction()")
+                // AI 契约与页面会话的统一事件约定：onEvent(action, payload)
+                candidate = ScriptableObject.getProperty(scope, "onEvent")
+                if (candidate is Function) {
+                    useEventConvention = true
+                    effectiveArgument = function
+                }
             }
-            val result = (candidate as Function).call(cx, scope, scope, arrayOf(effectiveArgument))
+            if (candidate !is Function) {
+                return InvokeResult.Error("插件没有定义 $function()、onAction() 或 onEvent()")
+            }
+            val callArgs = if (useEventConvention) arrayOf(effectiveArgument, argument) else arrayOf(effectiveArgument)
+            val result = (candidate as Function).call(cx, scope, scope, callArgs)
             InvokeResult.Ok(if (result == org.mozilla.javascript.Undefined.instance) null else result?.toString())
         } catch (error: Throwable) {
             InvokeResult.Error(error.message ?: "脚本执行失败")

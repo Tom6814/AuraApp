@@ -2293,13 +2293,16 @@ private fun ComicReaderScreen(
                                             permissions = loaded.manifest.permissions,
                                             sink = { line -> readerHost.appendScriptLog(contribution.pluginId, line) },
                                         )
-                                        withContext(Dispatchers.Default) {
+                                        val invokeResult = withContext(Dispatchers.Default) {
                                             AuraScriptRuntime.invoke(
                                                 loaded.script,
                                                 actionBridge,
                                                 contribution.id,
                                                 payload,
                                             )
+                                        }
+                                        if (invokeResult is AuraScriptRuntime.InvokeResult.Error) {
+                                            readerHost.appendScriptLog(contribution.pluginId, "动作失败：${invokeResult.message}")
                                         }
                                     }
                                 },
