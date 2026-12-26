@@ -199,8 +199,10 @@ class NativeMascotView @JvmOverloads constructor(
                           setTimeout(function () { try { player.setExpression(null) } catch (e) {} }, 2600)
                         } catch (e) {}
                       }
+                      __host_call('bootMark', 'load-start')
                       player.load('./character/model.json').then(function () {
                         globalThis.__modelReady = true
+                        __host_call('bootMark', 'load-done')
                         __host_call('log', 'native model ready')
                       }).catch(function (e) {
                         __host_call('log', 'model load fail: ' + (e && e.message || e))
@@ -219,6 +221,7 @@ class NativeMascotView @JvmOverloads constructor(
             return when (channel) {
                 "perfNow" -> ((System.nanoTime() - startNanos) / 1_000_000L).toString()
                 "log" -> { Log.d(TAG, payload); "" }
+                "bootMark" -> { Log.i(TAG, "bootMark $payload"); "" }
                 "dpr" -> appContext.resources.displayMetrics.density.coerceAtMost(2f).toString()
                 "viewWidth" -> viewW.toString()
                 "viewHeight" -> viewH.toString()

@@ -170,9 +170,15 @@
           if (self.onerror) setTimeoutShim(function () { self.onerror(new Error('blob-missing')) }, 0)
           return
         }
+        globalThis.__imgN = (globalThis.__imgN || 0) + 1
+        host('bootMark', 'tex' + globalThis.__imgN + '-start')
         r = host('imageDecodeB64', b64)
+        host('bootMark', 'tex' + globalThis.__imgN + '-decoded')
       } else {
+        globalThis.__imgN = (globalThis.__imgN || 0) + 1
+        host('bootMark', 'tex' + globalThis.__imgN + '-start')
         r = host('imageDecode', url)
+        host('bootMark', 'tex' + globalThis.__imgN + '-decoded')
       }
       try {
         var m = JSON.parse(r)
@@ -299,6 +305,7 @@
     return null
   }
   function rasterDrawImage(canvas, args) {
+        globalThis.__rasT0 = Date.now()
     var src = args[0]
     var sp = srcPixels(src)
     if (!sp) return
@@ -313,7 +320,27 @@
       sx = args[1]; sy = args[2]; sw = args[3]; sh = args[4]
       dx = args[5]; dy = args[6]; nw = args[7]; nh = args[8]
     }
-    // 双线性采样缩放绘制（source-over，含 alpha 合成简化为直接拷贝——占用扫描只关心 alpha 覆盖）
+    // 降采样走近邻快路径：占用扫描链对质量不敏感（细胞 36px 尺度+spread 八向填充兜底），
+    // 双线性在 QuickJS 解释执行下是启动期 8.4 秒的真凶——单采样提速约 8-16 倍
+    var downscale = nw < sw || nh < sh
+    if (downscale) {
+      for (var y = 0; y < nh; y++) {
+        var ty2 = Math.round(dy + y)
+        if (ty2 < 0 || ty2 >= dh) continue
+        var syi = Math.max(0, Math.min(sp.h - 1, Math.floor(sy + (y + 0.5) * (sh / nh))))
+        var srow = syi * sp.w
+        var drow = ty2 * dw
+        for (var x = 0; x < nw; x++) {
+          var tx2 = Math.round(dx + x)
+          if (tx2 < 0 || tx2 >= dw) continue
+          var sxi = Math.max(0, Math.min(sp.w - 1, Math.floor(sx + (x + 0.5) * (sw / nw))))
+          var si = (srow + sxi) * 4, di = (drow + tx2) * 4
+          dst[di] = sp.d[si]; dst[di + 1] = sp.d[si + 1]; dst[di + 2] = sp.d[si + 2]; dst[di + 3] = sp.d[si + 3]
+        }
+      }
+      return
+    }
+    // 放大/同尺寸：双线性采样（保质量）
     for (var y = 0; y < nh; y++) {
       var ty = Math.round(dy + y)
       if (ty < 0 || ty >= dh) continue
