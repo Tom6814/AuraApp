@@ -23,10 +23,18 @@ object LivlivMascotController {
     @Volatile
     var webView: WebView? = null
 
+    /** 原生引擎活跃时非空——WebView 不可用/失败的降级通路（如 Android 8 手表无 WebView）。 */
+    @Volatile
+    var nativeView: NativeMascotView? = null
+
+    @Volatile
+    var useNative = false
+
     @Volatile
     var ready = mutableIntStateOf(0)
 
     private fun eval(js: String) {
+        if (useNative) return
         val view = webView ?: return
         view.post {
             runCatching { view.evaluateJavascript(js, null) }
@@ -34,13 +42,26 @@ object LivlivMascotController {
     }
 
     /** 说话嘴型：level 0..1。 */
-    fun speak(level: Float) = eval("window.auraMascot && auraMascot.speak($level)")
+    fun speak(level: Float) {
+        if (useNative) {
+            val v = nativeView ?: return
+            v.post { if (level <= 0f) v.stopSpeak() else v.speakLevel(level) }
+        } else eval("window.auraMascot && auraMascot.speak($level)")
+    }
 
-    fun stopSpeak() = eval("window.auraMascot && auraMascot.stopSpeak()")
+    fun stopSpeak() {
+        if (useNative) nativeView?.post { nativeView?.stopSpeak() }
+        else eval("window.auraMascot && auraMascot.stopSpeak()")
+    }
 
-    fun expression(id: String) = eval("window.auraMascot && auraMascot.expression('$id')")
+    fun expression(id: String) {
+        if (!useNative) eval("window.auraMascot && auraMascot.expression('$id')")
+    }
 
-    fun act(id: String) = eval("window.auraMascot && auraMascot.act('$id')")
+    fun act(id: String) {
+        if (useNative) nativeView?.post { nativeView?.poke() }
+        else eval("window.auraMascot && auraMascot.act('$id')")
+    }
 }
 
 @SuppressLint("SetJavaScriptEnabled")
@@ -57,6 +78,54 @@ fun LivlivMascotView(
             LivlivMascotController.webView = null
         }
     }
+
+    val mascotContext = androidx.compose.ui.platform.LocalContext.current
+    val forceNative = remember {
+        mutableStateOf(
+            mascotContext
+                .getSharedPreferences("aura_native_mascot", android.content.Context.MODE_PRIVATE)
+                .getBoolean("forceNative", false)
+        )
+    }
+    val readyAtStart = remember { LivlivMascotController.ready.intValue }
+
+    // WebView 超时未就绪（8 秒无 ready 信号）或报错 → 判定 WebView 通路不可用，切原生引擎
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(8000)
+        if (!forceNative.value &&
+            LivlivMascotController.ready.intValue == readyAtStart &&
+            LivlivMascotController.webView != null
+        ) {
+            android.util.Log.i("LivlivMascot", "WebView 8s 无 ready——切换原生引擎")
+            forceNative.value = true
+        }
+    }
+    androidx.compose.runtime.LaunchedEffect(error.value) {
+        if (error.value != null) forceNative.value = true
+    }
+
+    if (forceNative.value) {
+        LivlivMascotController.useNative = true
+        AndroidView(
+            modifier = modifier
+                .fillMaxWidth()
+                .height(heightDp.dp),
+            factory = { context ->
+                NativeMascotView(context).apply {
+                    setBackgroundColor(backgroundColorInt)
+                    LivlivMascotController.nativeView = this
+                    setOnTouchListener { _, ev ->
+                        if (ev.action == android.view.MotionEvent.ACTION_DOWN) {
+                            LivlivMascotController.act("")
+                        }
+                        true
+                    }
+                }
+            },
+        )
+        return
+    }
+    LivlivMascotController.useNative = false
 
     AndroidView(
         modifier = modifier

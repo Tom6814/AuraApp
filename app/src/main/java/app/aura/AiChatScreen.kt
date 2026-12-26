@@ -253,7 +253,17 @@ fun AiChatScreen(
                         busy = true
                         error = null
                         try {
-                            val history = entries.map { AiChatMessage(role = it.role, content = it.text) }
+                            val history = entries.map { entry ->
+                                val patchNotes = entry.patches.joinToString("\n") { patch ->
+                                    val live = AiPatchStore.load(context).firstOrNull { it.id == patch.id } ?: patch
+                                    val state = if (live.applied) "已应用" else "未应用或已撤销"
+                                    "[系统记录] 你此前生成过补丁「${patch.summary}」（工具 ${patch.tool}，id=${patch.id}，当前状态：$state）。不要重复生成相同补丁。"
+                                }
+                                val content = if (patchNotes.isNotBlank()) {
+                                    (entry.text.ifBlank { "（无文字，仅补丁）" }) + "\n" + patchNotes
+                                } else entry.text
+                                AiChatMessage(role = entry.role, content = content)
+                            }
                             val response = AiClient(context).chat(history, AiSystemPrompt.build(context))
                             val (plainText, promptCalls) = AiToolParser.parse(response.content)
                             // 原生 tool_calls 优先；prompt JSON 块作为补充，两者去重

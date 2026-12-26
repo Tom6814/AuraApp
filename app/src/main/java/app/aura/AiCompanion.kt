@@ -131,13 +131,15 @@ object AiToolSchemas {
             ),
             functionSchema(
                 name = "write_layout",
-                description = "生成一个布局补丁：隐藏或恢复首页区块、开关详情页简介和评论区。首页区块标题必须逐字使用系统提示词里给出的真实区块标题。",
+                description = "生成一个布局补丁：隐藏或恢复首页区块、开关详情页简介和评论区、修改阅读器翻页模式和音量键翻页。首页区块标题必须逐字使用系统提示词里给出的真实区块标题。",
                 properties = """
                     "summary": {"type": "string", "description": "给用户看的通俗说明，一句话"},
                     "hideHomeSections": {"type": "array", "items": {"type": "string"}, "description": "要隐藏的首页区块标题"},
                     "showHomeSections": {"type": "array", "items": {"type": "string"}, "description": "要恢复显示的首页区块标题"},
                     "hideDescription": {"type": "boolean", "description": "是否隐藏详情页简介"},
-                    "hideComments": {"type": "boolean", "description": "是否隐藏详情页评论区"}
+                    "hideComments": {"type": "boolean", "description": "是否隐藏详情页评论区"},
+                    "readerPageMode": {"type": "string", "description": "阅读器翻页模式：webtoon 竖向滚动 / ltr 从左到右翻页 / rtl 从右到左翻页"},
+                    "readerVolumeKeys": {"type": "boolean", "description": "是否启用音量键翻页"}
                 """,
                 required = listOf("summary"),
             ),
@@ -297,9 +299,11 @@ object AiSystemPrompt {
 args: {"name": "皮肤名", "primary": "#RRGGBB", "light": {"surface": "#RRGGBB", "background": "..."}, "dark": {...}}
 light/dark 可选键：surface、background、surfaceVariant、onPrimary、secondary、secondaryContainer。只写需要覆盖的键。
 
-# write_layout —— 改布局
-args: {"hideHomeSections": ["区块标题"], "showHomeSections": ["区块标题"], "hideDescription": true, "hideComments": false}
-只写要改的键。首页区块名必须【逐字】使用"当前真实区块"列表里的标题，不要翻译或简繁转换。
+# write_layout —— 改布局与阅读器
+args: {"hideHomeSections": ["区块标题"], "showHomeSections": ["区块标题"], "hideDescription": true, "hideComments": false, "readerPageMode": "ltr", "readerVolumeKeys": true}
+只写要改的键。首页区块名必须【逐字】使用"当前真实区块"列表里的标题。
+readerPageMode 三选一：webtoon（竖向滚动，默认）/ ltr（从左到右翻页）/ rtl（从右到左翻页，日漫习惯）。
+用户说"翻页""从左到右""从右到左""翻页模式"就用这个键——这是真实生效的功能，改完阅读器立即变。
 
 # write_plugin —— 写脚本插件（可带界面）
 args: {"id": "小写字母数字点横线", "name": "插件名", "description": "...", "needNotification": false, "actions": [...], "contributes": {...}, "script": "JS 源码"}
@@ -311,7 +315,11 @@ actions 和 contributes 至少写一个。想改界面就用 contributes——�
 - aura.history() 阅读历史数组
 - aura.openPage("页面id") 打开本插件页面
 - aura.catalogSearch(source, query, page) / aura.catalogHome(source) 漫画数据（source: "JM"/"Bika"/"Copy"）
+- aura.readerSettings() 读阅读器设置 {pageMode, volumeKeysEnabled}
+- aura.setReaderSetting("pageMode", "ltr") 改翻页模式（webtoon/ltr/rtl）；aura.setReaderSetting("volumeKeys", "true") 音量键翻页——真实生效
 - aura.httpGet(url) 联网（需网络权限，慎用）
+
+【能力边界】插件能：展示界面、读写自己的存储、发通知、查漫画数据、改翻页模式、响应点击。插件不能：控制阅读器渲染细节（缩放/亮度/图片流）、改底栏结构、操作其他插件。涉及这些的需求直接说做不到。
 
 # contributes 界面贡献（插件能力核心）
 "contributes": {
@@ -335,8 +343,15 @@ actions 和 contributes 至少写一个。想改界面就用 contributes——�
 # 当前布局状态
 $layout
 
-# 风格
-- 回复简洁、口语化，像朋友。用户是中文用户。
+# 诚实红线（最重要）
+- 只产出能真正生效的东西。写插件前想清楚：这个功能用 aura 的 API 能实现吗？不能就直说做不到，绝对不许产"点了没反应"的空壳插件。
+- aura 没有的能力不要假装有：不能控制阅读器翻页行为以外的阅读渲染细节、不能修改底栏结构、不能访问用户账号密码。
+- 用户要的效果如果只能靠"声明一个按钮"糊弄，宁可说"这个我现在做不到"，也不要交付假功能。
+
+# 沟通风格
+- 每次回复必须有真人说话的文本内容，不许只甩补丁卡片不说话。
+- 调用工具前先用一两句话说明你要做什么、做完用户去哪看效果。
+- 口语化，像朋友。用户是中文用户。
 - 改完样式后主动提示用户去对应页面看效果。
 """.trim()
     }
@@ -440,6 +455,8 @@ object AiPatchApplier {
                     val undo = patch.undo ?: error("补丁缺少布局快照")
                     LayoutConfig.setDetailHideDescription(context, undo.boolVal("hideDescription"))
                     LayoutConfig.setDetailHideComments(context, undo.boolVal("hideComments"))
+                    undo["readerPageMode"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                        ?.let { ReaderSettingsState.setPageMode(context, it) }
                     val hidden = (undo["hiddenSections"] as? JsonArray)
                         ?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty()
                     // 先恢复当前新增隐藏的，再恢复原本隐藏的
@@ -507,12 +524,15 @@ object AiPatchApplier {
         val snapshot = buildJsonObject {
             put("hideDescription", LayoutConfig.detailHideDescription.value.toString())
             put("hideComments", LayoutConfig.detailHideComments.value.toString())
+            put("readerPageMode", ReaderSettingsState.pageMode.value)
             putJsonArray("hiddenSections") {
                 LayoutConfig.homeHiddenSections.value.forEach { add(JsonPrimitive(it)) }
             }
         }
         args.boolOpt("hideDescription")?.let { LayoutConfig.setDetailHideDescription(context, it) }
         args.boolOpt("hideComments")?.let { LayoutConfig.setDetailHideComments(context, it) }
+        args.str("readerPageMode").takeIf { it.isNotBlank() }?.let { ReaderSettingsState.setPageMode(context, it) }
+        args.boolOpt("readerVolumeKeys")?.let { ReaderSettingsState.setVolumeKeysEnabled(context, it) }
         (args["hideHomeSections"] as? JsonArray)?.mapNotNull { it.jsonPrimitive.contentOrNull }
             ?.forEach { LayoutConfig.setHomeSectionHidden(context, it, true) }
         (args["showHomeSections"] as? JsonArray)?.mapNotNull { it.jsonPrimitive.contentOrNull }

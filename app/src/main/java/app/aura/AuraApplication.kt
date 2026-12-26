@@ -12,6 +12,7 @@ class AuraApplication : Application() {
         super.onCreate()
         AndroidDownloadStore.initialize(this)
         LayoutConfig.initialize(this)
+        ReaderSettingsState.initialize(this)
         kotlinx.coroutines.runBlocking {
             AuraKernel.initialize(this@AuraApplication)
         }

@@ -69,6 +69,7 @@ class AndroidLocalLibraryStore(
         ReaderSettings(
             volumeKeysEnabled = preferences.getBoolean("reader_volume_keys", false),
             preloadPages = preferences.getInt("reader_preload_pages", 3).coerceIn(1, 12),
+            pageMode = preferences.getString("reader_page_mode", "webtoon") ?: "webtoon",
         )
     }
 
@@ -76,6 +77,7 @@ class AndroidLocalLibraryStore(
         preferences.edit()
             .putBoolean("reader_volume_keys", settings.volumeKeysEnabled)
             .putInt("reader_preload_pages", settings.preloadPages.coerceIn(1, 12))
+            .putString("reader_page_mode", settings.pageMode)
             .apply()
     }
 

@@ -29,6 +29,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -1943,6 +1945,9 @@ private fun ComicReaderScreen(
     var historySaveJob by remember(chapterSummary.id) { mutableStateOf<Job?>(null) }
     var initialPositionApplied by remember(chapterSummary.id, initialPageIndex) { mutableStateOf(initialPageIndex == 0) }
     val listState = rememberLazyListState()
+    val pageModeState = ReaderSettingsState.pageMode.value
+    val pagedMode = pageModeState == "ltr" || pageModeState == "rtl"
+    val pagerState = rememberPagerState(pageCount = { chapter?.pages?.size ?: 0 })
     val scope = rememberCoroutineScope()
     val view = LocalView.current
     val context = LocalContext.current
@@ -1974,13 +1979,16 @@ private fun ComicReaderScreen(
         }
     }
 
-    LaunchedEffect(chapter?.id, initialPageIndex) {
+    LaunchedEffect(chapter?.id, initialPageIndex, pagedMode) {
         if (chapter != null) {
-            // 切章后必须显式滚动——LazyListState 跨章复用，
-            // initialPageIndex=0 时不动就会停在上一话末尾
-            listState.scrollToItem(
-                initialPageIndex.coerceIn(0, chapter?.pages.orEmpty().lastIndex.coerceAtLeast(0)),
-            )
+            val target = initialPageIndex.coerceIn(0, chapter?.pages.orEmpty().lastIndex.coerceAtLeast(0))
+            if (pagedMode) {
+                pagerState.scrollToPage(target)
+            } else {
+                // 切章后必须显式滚动——LazyListState 跨章复用，
+                // initialPageIndex=0 时不动就会停在上一话末尾
+                listState.scrollToItem(target)
+            }
             initialPositionApplied = true
         }
     }
@@ -2019,7 +2027,11 @@ private fun ComicReaderScreen(
 
     val readerBackground = Color(0xFF151110)
     val pages = chapter?.pages.orEmpty()
-    val currentPage = (listState.firstVisibleItemIndex + 1).coerceIn(1, pages.size.coerceAtLeast(1))
+    val currentPage = if (pagedMode) {
+        (pagerState.currentPage + 1).coerceIn(1, pages.size.coerceAtLeast(1))
+    } else {
+        (listState.firstVisibleItemIndex + 1).coerceIn(1, pages.size.coerceAtLeast(1))
+    }
     val progress = if (pages.isEmpty()) 0f else currentPage.toFloat() / pages.size.toFloat()
 
     LaunchedEffect(currentPage, chapter?.id, pages.size) {
@@ -2139,10 +2151,8 @@ private fun ComicReaderScreen(
                     }
                 }
             }
-            else -> LazyColumn(
-                state = listState,
-                userScrollEnabled = zoomScale <= 1f,
-                modifier = Modifier
+            else -> {
+                val zoomModifier = Modifier
                     .fillMaxSize()
                     .then(
                         if (zoomScale > 1f) {
@@ -2155,26 +2165,57 @@ private fun ComicReaderScreen(
                         } else {
                             Modifier
                         },
-                    ),
-            ) {
-                items(
-                    count = pages.size,
-                    key = { position -> "${pages[position].photoId.orEmpty()}:${pages[position].index}:$position" },
-                ) { position ->
-                    val page = pages[position]
-                    ReaderPageImage(
-                        imageLoader = imageLoader,
-                        url = page.imageUrl,
-                        photoId = page.photoId,
-                        scrambleId = page.scrambleId,
-                        removeWatermark = watermarkRemovalEnabled,
-                        localPath = AndroidDownloadStore.pageFile(
-                            comic.source,
-                            comic.id,
-                            chapterSummary.id,
-                            page.index,
-                        )?.absolutePath,
                     )
+                if (pagedMode) {
+                    // 翻页模式：ltr 从左到右（正向滑动），rtl 反转页面顺序实现从右到左
+                    val ordered = if (pageModeState == "rtl") pages.asReversed() else pages
+                    HorizontalPager(
+                        state = pagerState,
+                        userScrollEnabled = zoomScale <= 1f,
+                        modifier = zoomModifier,
+                        key = { position -> "${ordered[position].photoId.orEmpty()}:${ordered[position].index}:$position" },
+                    ) { position ->
+                        val page = ordered[position]
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            ReaderPageImage(
+                                imageLoader = imageLoader,
+                                url = page.imageUrl,
+                                photoId = page.photoId,
+                                scrambleId = page.scrambleId,
+                                removeWatermark = watermarkRemovalEnabled,
+                                localPath = AndroidDownloadStore.pageFile(
+                                    comic.source,
+                                    comic.id,
+                                    chapterSummary.id,
+                                    page.index,
+                                )?.absolutePath,
+                            )
+                        }
+                    }
+                } else LazyColumn(
+                    state = listState,
+                    userScrollEnabled = zoomScale <= 1f,
+                    modifier = zoomModifier,
+                ) {
+                    items(
+                        count = pages.size,
+                        key = { position -> "${pages[position].photoId.orEmpty()}:${pages[position].index}:$position" },
+                    ) { position ->
+                        val page = pages[position]
+                        ReaderPageImage(
+                            imageLoader = imageLoader,
+                            url = page.imageUrl,
+                            photoId = page.photoId,
+                            scrambleId = page.scrambleId,
+                            removeWatermark = watermarkRemovalEnabled,
+                            localPath = AndroidDownloadStore.pageFile(
+                                comic.source,
+                                comic.id,
+                                chapterSummary.id,
+                                page.index,
+                            )?.absolutePath,
+                        )
+                    }
                 }
             }
         }

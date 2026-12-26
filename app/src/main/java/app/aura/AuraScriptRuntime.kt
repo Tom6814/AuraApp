@@ -47,6 +47,12 @@ object AuraScriptRuntime {
         /** 目录服务：首页推荐。参数 JSON {source}，返回区块 JSON。默认空。 */
         fun catalogHome(payload: String): String = "[]"
 
+        /** 阅读器设置 JSON {pageMode, volumeKeysEnabled}。 */
+        fun readerSettings(): String = "{}"
+
+        /** 修改阅读器设置。payload JSON {pageMode?|volumeKeysEnabled?}，返回 null 成功。 */
+        fun setReaderSetting(payload: String): String? = "宿主不支持阅读器设置"
+
         /** 加载 WASM 模块（base64）。返回 null 成功，否则错误信息。 */
         fun wasmLoad(key: String, base64: String): String? = "宿主不支持 WASM"
 
@@ -108,6 +114,14 @@ object AuraScriptRuntime {
             catalogHome: function(source) {
                 var raw = _host_call('catalogHome', JSON.stringify({source: source}));
                 try { return JSON.parse(raw || '[]'); } catch (e) { return []; }
+            },
+            readerSettings: function() {
+                var raw = _host_call('readerSettings', '');
+                try { return JSON.parse(raw || '{}'); } catch (e) { return {}; }
+            },
+            setReaderSetting: function(key, value) {
+                var result = _host_call('setReaderSetting', JSON.stringify({key: key, value: value}));
+                if (result !== null && result !== undefined && result !== '') { throw new Error(String(result)); }
             },
             httpGet: function(url) {
                 var result = _host_call('httpGet', String(url));
@@ -304,6 +318,8 @@ object AuraScriptRuntime {
             "wasmCall" -> bridge.wasmCall(payload.orEmpty())
             "catalogSearch" -> bridge.catalogSearch(payload.orEmpty())
             "catalogHome" -> bridge.catalogHome(payload.orEmpty())
+            "readerSettings" -> bridge.readerSettings()
+            "setReaderSetting" -> bridge.setReaderSetting(payload.orEmpty())
             else -> "未知宿主接口：$name"
         }
     }
@@ -365,6 +381,31 @@ class ScriptPluginHostBridge(
         return runCatching {
             kotlinx.coroutines.runBlocking { provider(json.optString("source", "JM")) }
         }.getOrDefault("[]")
+    }
+
+    override fun readerSettings(): String {
+        return org.json.JSONObject()
+            .put("pageMode", ReaderSettingsState.pageMode.value)
+            .put("volumeKeysEnabled", ReaderSettingsState.volumeKeysEnabled.value)
+            .toString()
+    }
+
+    override fun setReaderSetting(payload: String): String? {
+        val json = org.json.JSONObject(payload.ifBlank { "{}" })
+        return when (json.optString("key")) {
+            "pageMode" -> {
+                val mode = json.optString("value")
+                if (mode in setOf("webtoon", "ltr", "rtl")) {
+                    ReaderSettingsState.setPageMode(appContext, mode)
+                    null
+                } else "未知翻页模式：$mode（可选 webtoon/ltr/rtl）"
+            }
+            "volumeKeys" -> {
+                ReaderSettingsState.setVolumeKeysEnabled(appContext, json.optString("value") == "true")
+                null
+            }
+            else -> "未知阅读器设置项：${json.optString("key")}"
+        }
     }
 
     override fun wasmLoad(key: String, base64: String): String? {

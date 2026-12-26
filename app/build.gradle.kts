@@ -47,6 +47,7 @@ dependencies {
     implementation(project(":core:plugin-api"))
     implementation(project(":core:kernel"))
     implementation("org.mozilla:rhino:1.7.15")
+    implementation("wang.harlon.quickjs:wrapper-android:3.2.0")
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

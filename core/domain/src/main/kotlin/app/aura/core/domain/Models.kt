@@ -115,6 +115,8 @@ data class ReaderSettings(
     val brightness: Float? = null,
     val volumeKeysEnabled: Boolean = false,
     val preloadPages: Int = 3,
+    /** webtoon=竖向滚动（默认）；ltr=从左到右翻页；rtl=从右到左翻页（日漫习惯）。 */
+    val pageMode: String = "webtoon",
 )
 
 data class CheckinResult(
