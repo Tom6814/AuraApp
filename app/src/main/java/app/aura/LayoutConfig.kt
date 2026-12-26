@@ -41,6 +41,27 @@ object LayoutConfig {
         prefs.edit().putString("dock_order", order.joinToString(",")).apply()
     }
 
+    fun setDockOrder(context: Context, keys: List<String>) {
+        val prefs = context.getSharedPreferences("aura_layout", Context.MODE_PRIVATE)
+        val merged = keys.filter { it.isNotBlank() }.toMutableList()
+        // 保留未提及的既有键在尾部——AI 给 partial 列表时不丢项
+        dockOrder.value.forEach { if (it !in merged) merged.add(it) }
+        dockOrder.value = merged
+        prefs.edit().putString("dock_order", merged.joinToString(",")).apply()
+    }
+
+    fun setDockOrderExact(context: Context, keys: List<String>) {
+        val prefs = context.getSharedPreferences("aura_layout", Context.MODE_PRIVATE)
+        dockOrder.value = keys
+        prefs.edit().putString("dock_order", keys.joinToString(",")).apply()
+    }
+
+    fun setDockHiddenExact(context: Context, keys: Set<String>) {
+        val prefs = context.getSharedPreferences("aura_layout", Context.MODE_PRIVATE)
+        dockHiddenKeys.value = keys
+        prefs.edit().putStringSet("dock_hidden_keys", keys).apply()
+    }
+
     fun ensureDockKeys(context: Context, keys: List<String>) {
         val prefs = context.getSharedPreferences("aura_layout", Context.MODE_PRIVATE)
         val order = dockOrder.value.toMutableList()

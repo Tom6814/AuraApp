@@ -139,7 +139,10 @@ object AiToolSchemas {
                     "hideDescription": {"type": "boolean", "description": "是否隐藏详情页简介"},
                     "hideComments": {"type": "boolean", "description": "是否隐藏详情页评论区"},
                     "readerPageMode": {"type": "string", "description": "阅读器翻页模式：webtoon 竖向滚动 / ltr 从左到右翻页 / rtl 从右到左翻页"},
-                    "readerVolumeKeys": {"type": "boolean", "description": "是否启用音量键翻页"}
+                    "readerVolumeKeys": {"type": "boolean", "description": "是否启用音量键翻页"},
+                    "dockOrder": {"type": "array", "items": {"type": "string"}, "description": "底栏项顺序，键如 browse/library/downloads 或插件页面键；未提及的键自动保留在尾部"},
+                    "hideDockKeys": {"type": "array", "items": {"type": "string"}, "description": "要从底栏隐藏的键"},
+                    "showDockKeys": {"type": "array", "items": {"type": "string"}, "description": "要在底栏显示的键"}
                 """,
                 required = listOf("summary"),
             ),
@@ -300,7 +303,7 @@ args: {"name": "皮肤名", "primary": "#RRGGBB", "light": {"surface": "#RRGGBB"
 light/dark 可选键：surface、background、surfaceVariant、onPrimary、secondary、secondaryContainer。只写需要覆盖的键。
 
 # write_layout —— 改布局与阅读器
-args: {"hideHomeSections": ["区块标题"], "showHomeSections": ["区块标题"], "hideDescription": true, "hideComments": false, "readerPageMode": "ltr", "readerVolumeKeys": true}
+args: {"hideHomeSections": ["区块标题"], "showHomeSections": ["区块标题"], "hideDescription": true, "hideComments": false, "readerPageMode": "ltr", "readerVolumeKeys": true, "dockOrder": ["library", "browse", "downloads"], "hideDockKeys": ["downloads"], "showDockKeys": ["library"]}
 只写要改的键。首页区块名必须【逐字】使用"当前真实区块"列表里的标题。
 readerPageMode 三选一：webtoon（竖向滚动，默认）/ ltr（从左到右翻页）/ rtl（从右到左翻页，日漫习惯）。
 用户说"翻页""从左到右""从右到左""翻页模式"就用这个键——这是真实生效的功能，改完阅读器立即变。
@@ -457,6 +460,12 @@ object AiPatchApplier {
                     LayoutConfig.setDetailHideComments(context, undo.boolVal("hideComments"))
                     undo["readerPageMode"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
                         ?.let { ReaderSettingsState.setPageMode(context, it) }
+                    undo["readerVolumeKeys"]?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull()
+                        ?.let { ReaderSettingsState.setVolumeKeysEnabled(context, it) }
+                    undo["dockOrder"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                        ?.let { LayoutConfig.setDockOrderExact(context, it.split(",").filter { k -> k.isNotBlank() }) }
+                    undo["dockHiddenKeys"]?.jsonPrimitive?.contentOrNull
+                        ?.let { csv -> LayoutConfig.setDockHiddenExact(context, csv.split(",").filter { k -> k.isNotBlank() }.toSet()) }
                     val hidden = (undo["hiddenSections"] as? JsonArray)
                         ?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty()
                     // 先恢复当前新增隐藏的，再恢复原本隐藏的
@@ -525,6 +534,9 @@ object AiPatchApplier {
             put("hideDescription", LayoutConfig.detailHideDescription.value.toString())
             put("hideComments", LayoutConfig.detailHideComments.value.toString())
             put("readerPageMode", ReaderSettingsState.pageMode.value)
+            put("readerVolumeKeys", ReaderSettingsState.volumeKeysEnabled.value.toString())
+            put("dockOrder", LayoutConfig.dockOrder.value.joinToString(","))
+            put("dockHiddenKeys", LayoutConfig.dockHiddenKeys.value.joinToString(","))
             putJsonArray("hiddenSections") {
                 LayoutConfig.homeHiddenSections.value.forEach { add(JsonPrimitive(it)) }
             }
@@ -533,6 +545,12 @@ object AiPatchApplier {
         args.boolOpt("hideComments")?.let { LayoutConfig.setDetailHideComments(context, it) }
         args.str("readerPageMode").takeIf { it.isNotBlank() }?.let { ReaderSettingsState.setPageMode(context, it) }
         args.boolOpt("readerVolumeKeys")?.let { ReaderSettingsState.setVolumeKeysEnabled(context, it) }
+        (args["dockOrder"] as? JsonArray)?.mapNotNull { it.jsonPrimitive.contentOrNull }
+            ?.takeIf { it.isNotEmpty() }?.let { LayoutConfig.setDockOrder(context, it) }
+        (args["hideDockKeys"] as? JsonArray)?.mapNotNull { it.jsonPrimitive.contentOrNull }
+            ?.forEach { LayoutConfig.setDockKeyHidden(context, it, true) }
+        (args["showDockKeys"] as? JsonArray)?.mapNotNull { it.jsonPrimitive.contentOrNull }
+            ?.forEach { LayoutConfig.setDockKeyHidden(context, it, false) }
         (args["hideHomeSections"] as? JsonArray)?.mapNotNull { it.jsonPrimitive.contentOrNull }
             ?.forEach { LayoutConfig.setHomeSectionHidden(context, it, true) }
         (args["showHomeSections"] as? JsonArray)?.mapNotNull { it.jsonPrimitive.contentOrNull }
