@@ -241,12 +241,22 @@ class NativeMascotView @JvmOverloads constructor(
                     if (data != null) android.util.Base64.encodeToString(data, android.util.Base64.NO_WRAP) else ""
                 }
                 "gl" -> hostGl(payload)
+                "glBatch" -> {
+                    // 批量帧：行=method\u0001args，逐行分发（单次 JNI 替代每帧百余次）
+                    for (line in payload.split('\n')) {
+                        if (line.isNotEmpty()) hostGl(line)
+                    }
+                    ""
+                }
                 else -> ""
             }
         }
 
         private fun mascotPrefs() =
             appContext.getSharedPreferences("aura_native_mascot", Context.MODE_PRIVATE)
+
+        // 网格晶格密度：12 满质量 / 24 / 36 性能甜点（已验证线性：36=20-23fps，质量静态无辨）
+        private fun latticeSetting() = mascotPrefs().getInt("lattice", 36)
 
         private fun readAsset(path: String): String =
             appContext.assets.open(path).bufferedReader().readText()
@@ -267,7 +277,17 @@ class NativeMascotView @JvmOverloads constructor(
                 }
                 val obj = org.json.JSONObject().put("status", 200).put("mime", mime)
                 if (mime == "application/json") {
-                    obj.put("text", String(bytes, Charsets.UTF_8))
+                    var text = String(bytes, Charsets.UTF_8)
+                    if (path.endsWith("model.json")) {
+                        // 性能生死线：网格晶格 12→24px，顶点数降 4 倍——QuickJS 解释执行形变是帧成本唯一大头
+                        text = runCatching {
+                            val mj = org.json.JSONObject(text)
+                            val rig = mj.optJSONObject("rig") ?: org.json.JSONObject().also { mj.put("rig", it) }
+                            if (!rig.has("lattice")) rig.put("lattice", latticeSetting())
+                            mj.toString()
+                        }.getOrDefault(text)
+                    }
+                    obj.put("text", text)
                 } else {
                     obj.put("b64", android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP))
                 }

@@ -47,6 +47,7 @@
     for (var k = 0; k < q.length; k++) {
       try { q[k](now) } catch (e) { host('log', 'raf: ' + (e && e.message || e) + ' @ ' + (e && e.stack || '').split('\n').slice(0, 3).join(' | ')) }
     }
+    if (globalThis.__glFlush) globalThis.__glFlush() // 帧末一次性落地（定义在 createGLContext 内，经 globalThis 桥出）
     // promise microtask 冲刷：QuickJS 的 promise 是引擎级，job 队列在 eval 返回时自动冲刷
   }
 
@@ -436,8 +437,28 @@
     }
     for (var k in C) gl[k] = C[k]
 
+    // GL 批量：steady-state 帧内全是 void 调用——攒进批缓冲一次 JNI 冲刷（每帧百次往返是大头）
+    var DIRECT = {}
+    ;['createBuffer','createTexture','createProgram','createShader','createFramebuffer','createVertexArray',
+      'getShaderParameter','getShaderInfoLog','getProgramParameter','getProgramInfoLog','getAttribLocation',
+      'getUniformLocation','checkFramebufferStatus','readPixels','getError','getParameter'
+    ].forEach(function (m) { DIRECT[m] = true })
+    var glBatch = []
+    function flushBatch() {
+      if (!glBatch.length) return
+      var payload = glBatch.join('\n')
+      glBatch = []
+      host('glBatch', payload)
+    }
+    globalThis.__glFlush = flushBatch
     function call(method, args) {
-      return host('gl', method + '\u0001' + (args === undefined ? '' : args))
+      var line = method + '\u0001' + (args === undefined ? '' : args)
+      if (DIRECT[method]) {
+        flushBatch() // 保序：读值调用前必须先把积压的绘制状态落地
+        return host('gl', line)
+      }
+      glBatch.push(line)
+      return ''
     }
     function b64of(data) {
       // typed array / arraybuffer / DataView → base64
@@ -511,8 +532,10 @@
         var src = a[5]
         if (src && src.__isAuraImage && src.__texKey) {
           call('texImage2DImage', a[0] + ',' + a[1] + ',' + a[2] + ',' + a[3] + ',' + a[4] + ',' + src.__texKey)
+        } else if (src && src.__isCanvas && src.__pixels) {
+          // canvas 源（水印合成层）：直接上传 shim 像素——黑矩形修复
+          call('texImage2DData', a[0] + ',' + a[1] + ',' + a[2] + ',' + src.width + ',' + src.height + ',0,' + a[3] + ',' + a[4] + ',' + b64encodeBytes(src.__pixels))
         } else {
-          // 不支持的源类型（理论上 player 只喂 image/bitmap）
           call('texImage2DImage', a[0] + ',' + a[1] + ',' + a[2] + ',' + a[3] + ',' + a[4] + ',')
         }
       } else if (a.length === 9) {
