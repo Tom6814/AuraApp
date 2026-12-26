@@ -116,6 +116,11 @@ class NativeMascotView @JvmOverloads constructor(
             }
 
             frameCount++
+            if (!modelReady && frameCount % 15 == 0) {
+                // JS 侧就绪标志回传：加载完成后隐藏加载占位（占位常驻 regression 修复）
+                val ready = runCatching { ctx.evaluate("String(globalThis.__modelReady === true)") }.getOrNull()
+                if (ready == "true") modelReady = true
+            }
             if (frameCount % 90 == 30) {
                 // 帧缓冲探针：中心+四角像素与 glError——判断"画了没呈现"还是"根本没画"
                 val buf = ByteBuffer.allocateDirect(4)

@@ -290,10 +290,11 @@ fun AiChatScreen(
                                 val durationMs = (plain.length * 45L).coerceIn(1200L, 4000L)
                                 val start = System.currentTimeMillis()
                                 while (System.currentTimeMillis() - start < durationMs) {
-                                    val phase = (System.currentTimeMillis() - start) / 90.0
-                                    val level = (kotlin.math.sin(phase) * 0.5 + 0.5).toFloat() * 0.85f
+                                    // 方波开合：正弦波视觉上嘴一直半张不可读——锐利的开/闭交替才有"说话感"
+                                    val phase = (System.currentTimeMillis() - start) / 140.0
+                                    val level = if (kotlin.math.sin(phase) > 0) 0.9f else 0.05f
                                     LivlivMascotController.speak(level)
-                                    kotlinx.coroutines.delay(45)
+                                    kotlinx.coroutines.delay(50)
                                 }
                                 LivlivMascotController.stopSpeak()
                             }

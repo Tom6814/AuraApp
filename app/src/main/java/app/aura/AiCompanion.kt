@@ -296,6 +296,7 @@ object AiSystemPrompt {
 - 如果当前环境提供了原生工具（write_theme/write_layout/write_plugin），优先直接调用工具；没有工具可用时才用 ```json 代码块格式输出。
 - 每个补丁放在独立 ```json 代码块中，格式：
 {"tool": "write_theme|write_layout|write_plugin", "summary": "给用户看的通俗说明", "args": {...}}
+summary 用通俗中文写，禁止出现 browse/downloads/library 等内部英文键名——要说「浏览」「下载」「书架」。用户看不懂技术词。
 - 可以同时输出多个补丁。补丁之外的文字正常用中文回复。
 
 # write_theme —— 换皮肤

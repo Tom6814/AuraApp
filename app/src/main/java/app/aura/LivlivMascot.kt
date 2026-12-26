@@ -5,6 +5,7 @@ import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableIntStateOf
@@ -106,22 +107,50 @@ fun LivlivMascotView(
 
     if (forceNative.value) {
         LivlivMascotController.useNative = true
-        AndroidView(
+        // 模型加载 6-8 秒期必须给反馈——死空白是最大易用性缺陷（UX 评审刺②）
+        val modelReady = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+        androidx.compose.runtime.LaunchedEffect(Unit) {
+            while (!modelReady.value) {
+                modelReady.value = LivlivMascotController.nativeView?.isModelReady() == true
+                kotlinx.coroutines.delay(300)
+            }
+        }
+        androidx.compose.foundation.layout.Box(
             modifier = modifier
                 .fillMaxWidth()
                 .height(heightDp.dp),
-            factory = { context ->
-                NativeMascotView(context).apply {
-                    LivlivMascotController.nativeView = this
-                    setOnTouchListener { _, ev ->
-                        if (ev.action == android.view.MotionEvent.ACTION_DOWN) {
-                            LivlivMascotController.act("")
+        ) {
+            AndroidView(
+                modifier = androidx.compose.ui.Modifier.fillMaxWidth().height(heightDp.dp),
+                factory = { context ->
+                    NativeMascotView(context).apply {
+                        LivlivMascotController.nativeView = this
+                        setOnTouchListener { _, ev ->
+                            if (ev.action == android.view.MotionEvent.ACTION_DOWN) {
+                                LivlivMascotController.act("")
+                            }
+                            true
                         }
-                        true
                     }
+                },
+            )
+            if (!modelReady.value) {
+                androidx.compose.foundation.layout.Row(
+                    modifier = androidx.compose.ui.Modifier.align(androidx.compose.ui.Alignment.Center),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                ) {
+                    androidx.compose.material3.CircularProgressIndicator(
+                        modifier = androidx.compose.ui.Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                    )
+                    androidx.compose.material3.Text(
+                        "  看板娘加载中…",
+                        style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                        color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
-            },
-        )
+            }
+        }
         return
     }
     LivlivMascotController.useNative = false
