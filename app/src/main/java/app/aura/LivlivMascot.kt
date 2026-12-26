@@ -112,7 +112,6 @@ fun LivlivMascotView(
                 .height(heightDp.dp),
             factory = { context ->
                 NativeMascotView(context).apply {
-                    setBackgroundColor(backgroundColorInt)
                     LivlivMascotController.nativeView = this
                     setOnTouchListener { _, ev ->
                         if (ev.action == android.view.MotionEvent.ACTION_DOWN) {

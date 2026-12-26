@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.BitmapFactory
 import android.opengl.GLES20
 import android.opengl.GLES30
-import android.opengl.GLSurfaceView
 import android.util.AttributeSet
 import android.util.Log
 import java.io.ByteArrayOutputStream
@@ -24,17 +23,15 @@ import com.whl.quickjs.wrapper.JSCallFunction
 class NativeMascotView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
-) : GLSurfaceView(context, attrs) {
+) : GLTextureView(context, attrs) {
 
     private val renderer = MascotRenderer(context.applicationContext)
     private var frameTicker: Runnable? = null
 
     init {
         setEGLContextClientVersion(3)
-        // GLSurfaceView 默认 EGL 配置无 alpha——看板娘需要透明背景叠加
         setEGLConfigChooser(8, 8, 8, 8, 16, 8) // stencil 8 位必需：livliv 用 stencil 蒙版裁剪网格部件
-        holder.setFormat(android.graphics.PixelFormat.RGBA_8888)
-        setZOrderOnTop(true) // 合成层二分：若置顶后见人=SurfaceView z-order/打孔问题，转 TextureView 方案
+        // TextureView 正确参与 Compose 合成——不浮于弹窗之上、滚动裁剪正常（SurfaceView 路线已废弃）
         setRenderer(renderer)
         // 帧率封顶 30fps：QuickJS 解释执行每帧网格形变是主成本（60fps 下 pinned 单核），
         // 看板娘动画 30fps 足够流畅，CPU 占用减半——手表可行性的生死线
@@ -68,7 +65,7 @@ class NativeMascotView @JvmOverloads constructor(
 
     // ---------------------------------------------------------------------
 
-    private class MascotRenderer(private val appContext: Context) : Renderer {
+    private class MascotRenderer(private val appContext: Context) : GLTextureView.Renderer {
         @Volatile var modelReady = false
         private var js: QuickJSContext? = null
         private var jsFailed: String? = null
