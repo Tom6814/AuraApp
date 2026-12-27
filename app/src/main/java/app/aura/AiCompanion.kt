@@ -138,6 +138,9 @@ object AiToolSchemas {
                     "detailSectionOrder": {"type": "array", "items": {"type": "string"}, "description": "详情页区块重排，合法值 info/description/actions/chapters/comments/plugins"},
                     "hideDetailSections": {"type": "array", "items": {"type": "string"}, "description": "要隐藏的详情页区块 id"},
                     "showDetailSections": {"type": "array", "items": {"type": "string"}, "description": "要恢复显示的详情页区块 id"},
+                    "readerSectionOrder": {"type": "array", "items": {"type": "string"}, "description": "阅读器 toolbar 区块重排，合法值 pluginActions/chapterNav"},
+                    "hideReaderSections": {"type": "array", "items": {"type": "string"}, "description": "要隐藏的阅读器 toolbar 区块 id"},
+                    "showReaderSections": {"type": "array", "items": {"type": "string"}, "description": "要恢复显示的阅读器 toolbar 区块 id"},
                     "showHomeSections": {"type": "array", "items": {"type": "string"}, "description": "要恢复显示的首页区块标题"},
                     "hideDescription": {"type": "boolean", "description": "是否隐藏详情页简介"},
                     "hideComments": {"type": "boolean", "description": "是否隐藏详情页评论区"},
@@ -571,6 +574,17 @@ object AiPatchApplier {
                             if (key !in target) LayoutConfig.setDetailSectionHidden(context, key, false)
                         }
                         target.forEach { key -> LayoutConfig.setDetailSectionHidden(context, key, true) }
+                    (undo["readerSectionOrder"] as? JsonPrimitive)?.contentOrNull?.let { stored ->
+                        val order = stored.split(",").filter { it.isNotBlank() }
+                        if (order.isNotEmpty()) LayoutConfig.setReaderSectionOrder(context, order)
+                    }
+                    (undo["readerHiddenSections"] as? JsonPrimitive)?.contentOrNull?.let { stored ->
+                        val target = stored.split(",").filter { it.isNotBlank() }.toSet()
+                        LayoutConfig.readerHiddenSections.value.toList().forEach { key ->
+                            if (key !in target) LayoutConfig.setReaderSectionHidden(context, key, false)
+                        }
+                        target.forEach { key -> LayoutConfig.setReaderSectionHidden(context, key, true) }
+                    }
                     }
                 }
             }
@@ -637,6 +651,10 @@ object AiPatchApplier {
             putJsonArray("hiddenSections") {
                 LayoutConfig.homeHiddenSections.value.forEach { add(JsonPrimitive(it)) }
             }
+            put("detailSectionOrder", LayoutConfig.detailSectionOrder.value.joinToString(","))
+            put("detailHiddenSections", LayoutConfig.detailHiddenSections.value.joinToString(","))
+            put("readerSectionOrder", LayoutConfig.readerSectionOrder.value.joinToString(","))
+            put("readerHiddenSections", LayoutConfig.readerHiddenSections.value.joinToString(","))
         }
         args.boolOpt("hideDescription")?.let { LayoutConfig.setDetailHideDescription(context, it) }
         args.boolOpt("hideComments")?.let { LayoutConfig.setDetailHideComments(context, it) }
@@ -660,6 +678,14 @@ object AiPatchApplier {
             ?.forEach { LayoutConfig.setDetailSectionHidden(context, it, true) }
         (args["showDetailSections"] as? JsonArray)?.mapNotNull { it.jsonPrimitive.contentOrNull }
             ?.forEach { LayoutConfig.setDetailSectionHidden(context, it, false) }
+        (args["readerSectionOrder"] as? JsonArray)?.mapNotNull { it.jsonPrimitive.contentOrNull }
+            ?.filter { it in setOf("pluginActions", "chapterNav") }
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { LayoutConfig.setReaderSectionOrder(context, it) }
+        (args["hideReaderSections"] as? JsonArray)?.mapNotNull { it.jsonPrimitive.contentOrNull }
+            ?.forEach { LayoutConfig.setReaderSectionHidden(context, it, true) }
+        (args["showReaderSections"] as? JsonArray)?.mapNotNull { it.jsonPrimitive.contentOrNull }
+            ?.forEach { LayoutConfig.setReaderSectionHidden(context, it, false) }
         return patch.copy(applied = true, undo = snapshot)
     }
 

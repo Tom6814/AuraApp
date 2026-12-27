@@ -2381,6 +2381,8 @@ private fun ComicReaderScreen(
                 val readerContribs = remember(readerContribTick) {
                     AuraKernel.contributions.contributions(ContributionSlots.READER_ACTIONS)
                 }
+                // ---- 阅读器 toolbar 区块注册表渲染：AI 可排序/显隐 ----
+                val readerPluginActions: @Composable () -> Unit = {
                 if (readerContribs.isNotEmpty()) {
                     Row(
                         modifier = Modifier
@@ -2437,6 +2439,9 @@ private fun ComicReaderScreen(
                         }
                     }
                 }
+                }
+
+                val readerChapterNav: @Composable () -> Unit = {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -2495,6 +2500,18 @@ private fun ComicReaderScreen(
                             style = MaterialTheme.typography.labelLarge,
                             textAlign = TextAlign.Center,
                         )
+                    }
+                }
+                }
+
+                val readerOrder = LayoutConfig.readerSectionOrder.value
+                val readerHidden = LayoutConfig.readerHiddenSections.value
+                readerOrder.forEach { sectionKey ->
+                    if (sectionKey !in readerHidden) {
+                        when (sectionKey) {
+                            "pluginActions" -> readerPluginActions()
+                            "chapterNav" -> readerChapterNav()
+                        }
                     }
                 }
                 }

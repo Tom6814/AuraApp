@@ -28,6 +28,7 @@ object LayoutConfig {
             ?: listOf("browse", "library", "downloads")
         dockHiddenKeys.value = prefs.getStringSet("dock_hidden_keys", emptySet()).orEmpty()
         loadDetailSections(context)
+        loadReaderSections(context)
     }
 
     fun moveDockKey(context: Context, key: String, delta: Int) {
@@ -141,6 +142,33 @@ object LayoutConfig {
         val updated = if (hidden) detailHiddenSections.value + section else detailHiddenSections.value - section
         detailHiddenSections.value = updated
         prefs(context).edit().putStringSet("detail_hidden_sections", updated).apply()
+    }
+
+    // ---- 阅读器 toolbar 区块：pluginActions（插件动作行）/chapterNav（章节导航行） ----
+    val readerSectionOrder = mutableStateOf(listOf("pluginActions", "chapterNav"))
+    val readerHiddenSections = mutableStateOf(setOf<String>())
+
+    fun loadReaderSections(context: Context) {
+        val stored = prefs(context).getString("reader_section_order", null)
+        if (!stored.isNullOrBlank()) {
+            val parsed = stored.split(",").filter { it.isNotBlank() }
+            if (parsed.isNotEmpty()) {
+                val builtins = listOf("pluginActions", "chapterNav")
+                readerSectionOrder.value = parsed + builtins.filter { it !in parsed }
+            }
+        }
+        readerHiddenSections.value = prefs(context).getStringSet("reader_hidden_sections", emptySet()) ?: emptySet()
+    }
+
+    fun setReaderSectionOrder(context: Context, order: List<String>) {
+        readerSectionOrder.value = order
+        prefs(context).edit().putString("reader_section_order", order.joinToString(",")).apply()
+    }
+
+    fun setReaderSectionHidden(context: Context, section: String, hidden: Boolean) {
+        val updated = if (hidden) readerHiddenSections.value + section else readerHiddenSections.value - section
+        readerHiddenSections.value = updated
+        prefs(context).edit().putStringSet("reader_hidden_sections", updated).apply()
     }
 
     private fun prefs(context: Context) =

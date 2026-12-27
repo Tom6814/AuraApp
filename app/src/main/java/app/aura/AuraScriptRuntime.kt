@@ -713,6 +713,14 @@ class ScriptPluginHostBridge(
     override fun pageTree(payload: String): String {
         val page = org.json.JSONObject(payload.ifBlank { "{}" }).optString("page")
         return when (page) {
+            "reader" -> org.json.JSONObject()
+                .put("page", "reader")
+                .put("order", org.json.JSONArray(LayoutConfig.readerSectionOrder.value.toList()))
+                .put("hidden", org.json.JSONArray(LayoutConfig.readerHiddenSections.value.toList()))
+                .put("sections", org.json.JSONArray()
+                    .put(org.json.JSONObject().put("id", "pluginActions").put("label", "插件动作行"))
+                    .put(org.json.JSONObject().put("id", "chapterNav").put("label", "章节导航行")))
+                .toString()
             "detail" -> org.json.JSONObject()
                 .put("page", "detail")
                 .put("order", org.json.JSONArray(LayoutConfig.detailSectionOrder.value.toList()))
@@ -725,37 +733,52 @@ class ScriptPluginHostBridge(
                     .put(org.json.JSONObject().put("id", "comments").put("label", "评论区"))
                     .put(org.json.JSONObject().put("id", "plugins").put("label", "插件模块区")))
                 .toString()
-            else -> org.json.JSONObject().put("error", "页面 $page 尚未解构——目前支持：detail").toString()
+            else -> org.json.JSONObject().put("error", "页面 $page 尚未解构——目前支持：detail/reader").toString()
         }
     }
 
     override fun patchPage(payload: String): String {
         val json = org.json.JSONObject(payload.ifBlank { "{}" })
         val page = json.optString("page")
-        if (page != "detail") {
-            return org.json.JSONObject().put("error", "页面 $page 尚未解构——目前支持：detail").toString()
+        val validSections: Set<String>
+        val applyOrder: (List<String>) -> Unit
+        val applyHidden: (String, Boolean) -> Unit
+        val currentOrder: List<String>
+        when (page) {
+            "detail" -> {
+                validSections = setOf("info", "description", "actions", "chapters", "comments", "plugins")
+                applyOrder = { LayoutConfig.setDetailSectionOrder(appContext, it) }
+                applyHidden = { key, hidden -> LayoutConfig.setDetailSectionHidden(appContext, key, hidden) }
+                currentOrder = LayoutConfig.detailSectionOrder.value
+            }
+            "reader" -> {
+                validSections = setOf("pluginActions", "chapterNav")
+                applyOrder = { LayoutConfig.setReaderSectionOrder(appContext, it) }
+                applyHidden = { key, hidden -> LayoutConfig.setReaderSectionHidden(appContext, key, hidden) }
+                currentOrder = LayoutConfig.readerSectionOrder.value
+            }
+            else -> return org.json.JSONObject().put("error", "页面 $page 尚未解构——目前支持：detail/reader").toString()
         }
         val orderArr = json.optJSONArray("order")
         if (orderArr != null) {
             val order = (0 until orderArr.length()).map { orderArr.getString(it) }
-            val valid = setOf("info", "description", "actions", "chapters", "comments", "plugins")
-            val cleaned = order.filter { it in valid }
+            val cleaned = order.filter { it in validSections }
             if (cleaned.isNotEmpty()) {
-                LayoutConfig.setDetailSectionOrder(appContext, cleaned)
+                applyOrder(cleaned)
             }
         }
         json.optJSONArray("hide")?.let { arr ->
             for (i in 0 until arr.length()) {
-                LayoutConfig.setDetailSectionHidden(appContext, arr.getString(i), true)
+                applyHidden(arr.getString(i), true)
             }
         }
         json.optJSONArray("show")?.let { arr ->
             for (i in 0 until arr.length()) {
-                LayoutConfig.setDetailSectionHidden(appContext, arr.getString(i), false)
+                applyHidden(arr.getString(i), false)
             }
         }
         return org.json.JSONObject().put("ok", true)
-            .put("order", org.json.JSONArray(LayoutConfig.detailSectionOrder.value.toList()))
+            .put("order", org.json.JSONArray(currentOrder.toList()))
             .toString()
     }
 
