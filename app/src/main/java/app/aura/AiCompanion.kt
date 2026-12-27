@@ -135,6 +135,9 @@ object AiToolSchemas {
                 properties = """
                     "summary": {"type": "string", "description": "给用户看的通俗说明，一句话"},
                     "hideHomeSections": {"type": "array", "items": {"type": "string"}, "description": "要隐藏的首页区块标题"},
+                    "detailSectionOrder": {"type": "array", "items": {"type": "string"}, "description": "详情页区块重排，合法值 info/description/actions/chapters/comments/plugins"},
+                    "hideDetailSections": {"type": "array", "items": {"type": "string"}, "description": "要隐藏的详情页区块 id"},
+                    "showDetailSections": {"type": "array", "items": {"type": "string"}, "description": "要恢复显示的详情页区块 id"},
                     "showHomeSections": {"type": "array", "items": {"type": "string"}, "description": "要恢复显示的首页区块标题"},
                     "hideDescription": {"type": "boolean", "description": "是否隐藏详情页简介"},
                     "hideComments": {"type": "boolean", "description": "是否隐藏详情页评论区"},
@@ -557,6 +560,18 @@ object AiPatchApplier {
                     hidden.forEach { section ->
                         LayoutConfig.setHomeSectionHidden(context, section, true)
                     }
+                    // 详情页区块还原：顺序+显隐精确恢复
+                    (undo["detailSectionOrder"] as? JsonPrimitive)?.contentOrNull?.let { stored ->
+                        val order = stored.split(",").filter { it.isNotBlank() }
+                        if (order.isNotEmpty()) LayoutConfig.setDetailSectionOrder(context, order)
+                    }
+                    (undo["detailHiddenSections"] as? JsonPrimitive)?.contentOrNull?.let { stored ->
+                        val target = stored.split(",").filter { it.isNotBlank() }.toSet()
+                        LayoutConfig.detailHiddenSections.value.toList().forEach { key ->
+                            if (key !in target) LayoutConfig.setDetailSectionHidden(context, key, false)
+                        }
+                        target.forEach { key -> LayoutConfig.setDetailSectionHidden(context, key, true) }
+                    }
                 }
             }
             patch.copy(applied = false)
@@ -637,6 +652,14 @@ object AiPatchApplier {
             ?.forEach { LayoutConfig.setHomeSectionHidden(context, it, true) }
         (args["showHomeSections"] as? JsonArray)?.mapNotNull { it.jsonPrimitive.contentOrNull }
             ?.forEach { LayoutConfig.setHomeSectionHidden(context, it, false) }
+        (args["detailSectionOrder"] as? JsonArray)?.mapNotNull { it.jsonPrimitive.contentOrNull }
+            ?.filter { it in setOf("info", "description", "actions", "chapters", "comments", "plugins") }
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { LayoutConfig.setDetailSectionOrder(context, it) }
+        (args["hideDetailSections"] as? JsonArray)?.mapNotNull { it.jsonPrimitive.contentOrNull }
+            ?.forEach { LayoutConfig.setDetailSectionHidden(context, it, true) }
+        (args["showDetailSections"] as? JsonArray)?.mapNotNull { it.jsonPrimitive.contentOrNull }
+            ?.forEach { LayoutConfig.setDetailSectionHidden(context, it, false) }
         return patch.copy(applied = true, undo = snapshot)
     }
 
