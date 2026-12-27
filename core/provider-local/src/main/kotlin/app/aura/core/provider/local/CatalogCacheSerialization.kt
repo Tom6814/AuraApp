@@ -82,7 +82,7 @@ fun decodeNovelChapter(text: String): NovelChapter? {
 private fun encodeNovelSummary(novel: NovelSummary): JsonObject {
     return buildJsonObject {
         put("id", novel.id)
-        put("source", novel.source.name)
+        put("source", novel.source.id)
         put("title", novel.title)
         novel.coverUrl?.let { put("coverUrl", it) }
         novel.author?.let { put("author", it) }
@@ -92,7 +92,7 @@ private fun encodeNovelSummary(novel: NovelSummary): JsonObject {
 
 private fun decodeNovelSummary(element: kotlinx.serialization.json.JsonElement): NovelSummary? {
     val obj = element as? JsonObject ?: return null
-    val source = runCatching { ContentSource.valueOf(obj.string("source")) }.getOrNull() ?: return null
+    val source = runCatching { ContentSource.of(obj.string("source")) }.getOrNull() ?: return null
     return NovelSummary(
         id = obj.string("id"),
         source = source,
@@ -251,7 +251,7 @@ fun decodeChapterDetail(text: String): ChapterDetail? {
 private fun encodeComicSummary(comic: ComicSummary): JsonObject {
     return buildJsonObject {
         put("id", comic.id)
-        put("source", comic.source.name)
+        put("source", comic.source.id)
         put("title", comic.title)
         comic.coverUrl?.let { put("coverUrl", it) }
         comic.author?.let { put("author", it) }
@@ -261,7 +261,7 @@ private fun encodeComicSummary(comic: ComicSummary): JsonObject {
 
 private fun decodeComicSummary(element: kotlinx.serialization.json.JsonElement): ComicSummary? {
     val obj = element as? JsonObject ?: return null
-    val source = runCatching { ContentSource.valueOf(obj.string("source")) }.getOrNull() ?: return null
+    val source = runCatching { ContentSource.of(obj.string("source")) }.getOrNull() ?: return null
     return ComicSummary(
         id = obj.string("id"),
         source = source,

@@ -58,6 +58,8 @@ class AuraApiClient(
 
     suspend fun hasStoredSession(): Boolean = currentSession() != null
 
+    suspend fun currentUsername(): String? = currentSession()?.user?.username?.ifBlank { null }
+
     suspend fun manifest(): ClientManifest {
         val data = execute("/api/client/manifest", "GET", authenticated = false)
         return ClientManifest(
@@ -130,7 +132,7 @@ class AuraApiClient(
 
     suspend fun bindUpstreamAccount(source: ContentSource, credentials: Credentials): UpstreamAccountState {
         val data = authed(
-            "/api/client/upstream-accounts/${source.name.lowercase()}",
+            "/api/client/upstream-accounts/${source.id}",
             "POST",
             jsonBody = buildJsonObject {
                 put("username", credentials.username)
@@ -141,7 +143,7 @@ class AuraApiClient(
     }
 
     suspend fun deleteUpstreamAccount(source: ContentSource) {
-        authed("/api/client/upstream-accounts/${source.name.lowercase()}", "DELETE")
+        authed("/api/client/upstream-accounts/${source.id}", "DELETE")
     }
 
     suspend fun historySince(epochMillis: Long): List<ReadingHistory> {
@@ -173,7 +175,7 @@ class AuraApiClient(
             put("items", JsonArray(items.map { item ->
                 buildJsonObject {
                     put("clientMutationId", item.clientMutationId)
-                    put("source", item.source.name.lowercase())
+                    put("source", item.source.id)
                     put("comicId", item.comicId)
                     put("chapterId", item.chapterId.orEmpty())
                     put("pageIndex", item.pageIndex)
@@ -194,11 +196,6 @@ class AuraApiClient(
                 conflict = obj.boolean("conflict") ?: false,
             )
         }
-    }
-
-    suspend fun readerSettings(): ReaderSettings {
-        authed("/api/client/sync/reader-settings", "GET")
-        return ReaderSettings()
     }
 
     suspend fun saveReaderSettings(settings: ReaderSettings) {
@@ -351,7 +348,7 @@ class AuraApiClient(
                 ContentSource.Jm -> listOf("favorites", "comments", "checkin", "favoriteFolders")
                 ContentSource.Bika -> listOf("favorites", "comments", "checkin")
                 ContentSource.Copy -> listOf("favorites", "commentsRead")
-                ContentSource.PluginExt -> emptyList()
+                else -> emptyList()
             }
         }
         val status = obj.string("status").ifBlank {

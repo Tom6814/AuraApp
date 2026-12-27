@@ -1,11 +1,25 @@
 package app.aura.core.domain
 
-enum class ContentSource {
-    Jm,
-    Bika,
-    Copy,
-    /** 脚本插件提供的扩展数据源；具体哪个源由 id 前缀 ext:<sourceKey>: 区分。 */
-    PluginExt
+/**
+ * Identifies a content source by a stable lowercase id. Built-in and plugin sources
+ * are equal: anything registered in a [SourceRegistry] can be used here.
+ */
+@JvmInline
+value class ContentSource private constructor(val id: String) {
+    override fun toString(): String = id
+
+    companion object {
+        val Jm = ContentSource("jm")
+        val Bika = ContentSource("bika")
+        val Copy = ContentSource("copy")
+
+        /** Also reads the capitalised names written by versions before 0.16. */
+        fun of(raw: String): ContentSource {
+            val id = raw.trim().lowercase()
+            require(id.isNotEmpty()) { "Source id must not be blank" }
+            return ContentSource(id)
+        }
+    }
 }
 
 data class ComicSummary(

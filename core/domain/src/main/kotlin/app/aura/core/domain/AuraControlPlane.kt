@@ -103,7 +103,6 @@ data class HistorySyncResult(
 interface AuraSyncProvider {
     suspend fun historySince(epochMillis: Long): List<ReadingHistory>
     suspend fun pushHistory(items: List<HistorySyncItem>): List<HistorySyncResult>
-    suspend fun readerSettings(): ReaderSettings
     suspend fun saveReaderSettings(settings: ReaderSettings)
 }
 

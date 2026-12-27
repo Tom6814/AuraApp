@@ -21,37 +21,12 @@ import app.aura.core.domain.PagedResult
 import app.aura.core.domain.ProviderCapabilities
 import app.aura.core.domain.ReaderSettings
 import app.aura.core.domain.ReadingHistory
+import app.aura.core.domain.SourceRegistry
 import app.aura.core.domain.UpstreamAccountState
-import app.aura.core.provider.local.bika.BikaApiClient
-import app.aura.core.provider.local.bika.BikaCatalogProvider
-import app.aura.core.provider.local.copy.CopyApiClient
-import app.aura.core.provider.local.copy.CopyCatalogProvider
-import app.aura.core.provider.local.copy.signIn
-import app.aura.core.provider.local.jm.JmApiClient
-import app.aura.core.provider.local.jm.JmCatalogProvider
-import app.aura.core.provider.local.jm.JmNovelProvider
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.put
 
 class LocalProviderFactory(
     private val credentialStore: LocalCredentialStore = InMemoryLocalCredentialStore(),
-    private val jmApiClient: JmApiClient = JmApiClient(),
-    private val jmCatalogProvider: JmCatalogProvider = JmCatalogProvider(jmApiClient),
-    private val bikaApiClient: BikaApiClient = BikaApiClient(),
-    private val bikaCatalogProvider: BikaCatalogProvider = BikaCatalogProvider(
-        apiClient = bikaApiClient,
-        tokenProvider = { credentialStore.token(ContentSource.Bika) },
-    ),
-    private val jmNovelProvider: JmNovelProvider = JmNovelProvider(jmApiClient),
-    private val copyApiClient: CopyApiClient = CopyApiClient(),
-    private val copyCatalogProvider: CopyCatalogProvider = CopyCatalogProvider(
-        apiClient = copyApiClient,
-        tokenProvider = { credentialStore.token(ContentSource.Copy) },
-    ),
+    val sources: SourceRegistry = builtInSources(credentialStore),
     private val catalogCacheStore: CatalogCacheStore = InMemoryCatalogCacheStore(),
     private val libraryStore: LocalLibraryStore = InMemoryLocalLibraryStore(),
     private val nowEpochMillis: () -> Long = System::currentTimeMillis,
@@ -71,75 +46,44 @@ class LocalProviderFactory(
         override suspend fun capabilities(): ProviderCapabilities = ProviderCapabilities.Local
 
         override suspend fun home(source: ContentSource): List<HomeSection> {
-            val key = "home:${source.name}"
+            val key = "home:${source.id}"
             cacheGet(key, HOME_CACHE_TTL_MILLIS)?.let(::decodeHomeSections)?.let { return it }
-            val result = when (source) {
-                ContentSource.Jm -> jmCatalogProvider.home()
-                ContentSource.Bika -> listOf(
-                    HomeSection(
-                        id = "random",
-                        title = "随机 10 本",
-                        comics = bikaCatalogProvider.home(),
-                    ),
-                )
-                ContentSource.Copy -> copyCatalogProvider.home()
-                ContentSource.PluginExt -> throw IllegalStateException("插件数据源由应用层路由")
-            }.filter { it.comics.isNotEmpty() }
+            val result = sources[source].home().filter { it.comics.isNotEmpty() }
             cachePut(key, encodeHomeSections(result))
             return result
         }
 
         override suspend fun search(source: ContentSource, query: String, page: Int): PagedResult<ComicSummary> {
             val normalizedQuery = query.trim().lowercase()
-            val key = "search:${source.name}:$normalizedQuery:${page.coerceAtLeast(1)}"
+            val key = "search:${source.id}:$normalizedQuery:${page.coerceAtLeast(1)}"
             cacheGet(key, SEARCH_CACHE_TTL_MILLIS)?.let(::decodeComicPage)?.let { return it }
-            val result = when (source) {
-                ContentSource.Jm -> jmCatalogProvider.search(query, page)
-                ContentSource.Bika -> bikaCatalogProvider.search(query, page)
-                ContentSource.Copy -> copyCatalogProvider.search(query, page)
-                ContentSource.PluginExt -> throw IllegalStateException("插件数据源由应用层路由")
-            }
+            val result = sources[source].search(query, page)
             cachePut(key, encodeComicPage(result))
             return result
         }
 
         override suspend fun comic(source: ContentSource, id: String): ComicDetail {
             val authScope = if (credentialStore.token(source).isNullOrBlank()) "guest" else "auth"
-            val key = "comic:$authScope:${source.name}:$id"
+            val key = "comic:$authScope:${source.id}:$id"
             cacheGet(key, DETAIL_CACHE_TTL_MILLIS)?.let(::decodeComicDetail)?.let { return it }
-            val result = when (source) {
-                ContentSource.Jm -> jmCatalogProvider.comic(id, jmCookies())
-                ContentSource.Bika -> bikaCatalogProvider.comic(id)
-                ContentSource.Copy -> copyCatalogProvider.comic(id)
-                ContentSource.PluginExt -> throw IllegalStateException("插件数据源由应用层路由")
-            }
+            val result = sources[source].comic(id)
             cachePut(key, encodeComicDetail(result))
             return result
         }
 
         override suspend fun comments(source: ContentSource, id: String, page: Int): PagedResult<ComicComment> {
             val safePage = page.coerceAtLeast(1)
-            val key = "comments:${source.name}:$id:$safePage"
+            val key = "comments:${source.id}:$id:$safePage"
             cacheGet(key, COMMENT_CACHE_TTL_MILLIS)?.let(::decodeCommentPage)?.let { return it }
-            val result = when (source) {
-                ContentSource.Jm -> jmCatalogProvider.comments(id, safePage)
-                ContentSource.Bika -> bikaCatalogProvider.comments(id, safePage)
-                ContentSource.Copy -> copyCatalogProvider.comments(id, safePage)
-                ContentSource.PluginExt -> throw IllegalStateException("插件数据源由应用层路由")
-            }
+            val result = sources[source].comments(id, safePage)
             cachePut(key, encodeCommentPage(result))
             return result
         }
 
         override suspend fun chapter(source: ContentSource, id: String): ChapterDetail {
-            val key = "chapter:${source.name}:$id"
+            val key = "chapter:${source.id}:$id"
             cacheGet(key, CHAPTER_CACHE_TTL_MILLIS)?.let(::decodeChapterDetail)?.let { return it }
-            val result = when (source) {
-                ContentSource.Jm -> jmCatalogProvider.chapter(id)
-                ContentSource.Bika -> bikaCatalogProvider.chapter(id)
-                ContentSource.Copy -> copyCatalogProvider.chapter(id)
-                ContentSource.PluginExt -> throw IllegalStateException("插件数据源由应用层路由")
-            }
+            val result = sources[source].chapter(id)
             cachePut(key, encodeChapterDetail(result))
             return result
         }
@@ -156,14 +100,9 @@ class LocalProviderFactory(
     private inner class LocalNovelProvider : NovelProvider {
         override suspend fun list(source: ContentSource, page: Int): PagedResult<NovelSummary> {
             val safePage = page.coerceAtLeast(1)
-            val key = "novel-list:${source.name}:$safePage"
+            val key = "novel-list:${source.id}:$safePage"
             cacheGet(key, HOME_CACHE_TTL_MILLIS)?.let(::decodeNovelPage)?.let { return it }
-            val result = when (source) {
-                ContentSource.Jm -> jmNovelProvider.list(safePage)
-                ContentSource.Bika -> notImplemented("Bika novels")
-                ContentSource.Copy -> notImplemented("Copy novels")
-                ContentSource.PluginExt -> throw IllegalStateException("插件数据源由应用层路由")
-            }
+            val result = sources[source].novels(safePage)
             cachePut(key, encodeNovelPage(result))
             return result
         }
@@ -171,40 +110,25 @@ class LocalProviderFactory(
         override suspend fun search(source: ContentSource, query: String, page: Int): PagedResult<NovelSummary> {
             val safePage = page.coerceAtLeast(1)
             val normalizedQuery = query.trim().lowercase()
-            val key = "novel-search:${source.name}:$normalizedQuery:$safePage"
+            val key = "novel-search:${source.id}:$normalizedQuery:$safePage"
             cacheGet(key, SEARCH_CACHE_TTL_MILLIS)?.let(::decodeNovelPage)?.let { return it }
-            val result = when (source) {
-                ContentSource.Jm -> jmNovelProvider.search(query, safePage)
-                ContentSource.Bika -> notImplemented("Bika novels")
-                ContentSource.Copy -> notImplemented("Copy novels")
-                ContentSource.PluginExt -> throw IllegalStateException("插件数据源由应用层路由")
-            }
+            val result = sources[source].searchNovels(query, safePage)
             cachePut(key, encodeNovelPage(result))
             return result
         }
 
         override suspend fun novel(source: ContentSource, id: String): NovelDetail {
-            val key = "novel:${source.name}:$id"
+            val key = "novel:${source.id}:$id"
             cacheGet(key, DETAIL_CACHE_TTL_MILLIS)?.let(::decodeNovelDetail)?.let { return it }
-            val result = when (source) {
-                ContentSource.Jm -> jmNovelProvider.novel(id)
-                ContentSource.Bika -> notImplemented("Bika novels")
-                ContentSource.Copy -> notImplemented("Copy novels")
-                ContentSource.PluginExt -> throw IllegalStateException("插件数据源由应用层路由")
-            }
+            val result = sources[source].novel(id)
             cachePut(key, encodeNovelDetail(result))
             return result
         }
 
         override suspend fun chapter(source: ContentSource, id: String, language: String): NovelChapter {
-            val key = "novel-chapter:${source.name}:$id:$language"
+            val key = "novel-chapter:${source.id}:$id:$language"
             cacheGet(key, CHAPTER_CACHE_TTL_MILLIS)?.let(::decodeNovelChapter)?.let { return it }
-            val result = when (source) {
-                ContentSource.Jm -> jmNovelProvider.chapter(id, language)
-                ContentSource.Bika -> notImplemented("Bika novels")
-                ContentSource.Copy -> notImplemented("Copy novels")
-                ContentSource.PluginExt -> throw IllegalStateException("插件数据源由应用层路由")
-            }
+            val result = sources[source].novelChapter(id, language)
             cachePut(key, encodeNovelChapter(result))
             return result
         }
@@ -221,6 +145,7 @@ class LocalProviderFactory(
     private inner class LocalAccountProvider : AccountProvider {
         override suspend fun state(source: ContentSource): UpstreamAccountState {
             val username = credentialStore.username(source)
+            val info = sources[source].info
             val linked = !credentialStore.token(source).isNullOrBlank()
             return UpstreamAccountState(
                 source = source,
@@ -228,32 +153,16 @@ class LocalProviderFactory(
                 maskedUsername = username?.let { name ->
                     if (name.length <= 2) "${name.first()}*" else "${name.first()}***${name.last()}"
                 },
-                accountRequired = source != ContentSource.Jm,
-                canFavorite = linked,
-                canComment = linked,
-                canCheckin = linked,
+                accountRequired = info.accountRequired,
+                canFavorite = linked && info.account,
+                canComment = linked && info.writeComments,
+                canCheckin = linked && info.checkin,
             )
         }
 
         override suspend fun bind(source: ContentSource, credentials: Credentials): UpstreamAccountState {
-            when (source) {
-                ContentSource.Bika -> {
-                    val token = bikaApiClient.signIn(credentials.username, credentials.password)
-                    credentialStore.saveSession(source, credentials.username, token)
-                }
-                ContentSource.Jm -> {
-                    val session = jmApiClient.signIn(credentials.username, credentials.password)
-                    val encodedCookies = buildJsonObject {
-                        session.cookies.forEach { (name, value) -> put(name, value) }
-                    }.toString()
-                    credentialStore.saveSession(source, credentials.username, encodedCookies)
-                }
-                ContentSource.Copy -> {
-                    val token = copyApiClient.signIn(credentials.username, credentials.password)
-                    credentialStore.saveSession(source, credentials.username, token)
-                }
-                ContentSource.PluginExt -> throw IllegalStateException("插件数据源不支持账号绑定")
-            }
+            val token = sources[source].signIn(credentials)
+            credentialStore.saveSession(source, credentials.username, token)
             return state(source)
         }
 
@@ -263,39 +172,24 @@ class LocalProviderFactory(
 
         override suspend fun favorites(source: ContentSource, page: Int): PagedResult<ComicSummary> {
             val safePage = page.coerceAtLeast(1)
-            return when (source) {
-                ContentSource.Jm -> jmCatalogProvider.favorites(safePage, requireJmCookies())
-                ContentSource.Bika -> bikaCatalogProvider.favorites(safePage)
-                ContentSource.Copy -> copyCatalogProvider.favorites(safePage)
-                ContentSource.PluginExt -> throw IllegalStateException("插件数据源由应用层路由")
-            }
+            return sources[source].favorites(safePage)
         }
 
         override suspend fun setFavorite(source: ContentSource, id: String, favorite: Boolean) {
-            when (source) {
-                ContentSource.Jm -> jmCatalogProvider.toggleFavorite(id, requireJmCookies())
-                ContentSource.Bika -> bikaCatalogProvider.toggleFavorite(id)
-                ContentSource.Copy -> copyCatalogProvider.setFavorite(id, favorite)
-                ContentSource.PluginExt -> throw IllegalStateException("插件数据源由应用层路由")
-            }
-            catalogCacheStore.invalidatePrefix("comic:guest:${source.name}:$id")
-            catalogCacheStore.invalidatePrefix("comic:auth:${source.name}:$id")
+            sources[source].setFavorite(id, favorite)
+            catalogCacheStore.invalidatePrefix("comic:guest:${source.id}:$id")
+            catalogCacheStore.invalidatePrefix("comic:auth:${source.id}:$id")
         }
 
         override suspend fun postComment(source: ContentSource, id: String, content: String, replyTo: String?) {
             val normalized = content.trim()
             require(normalized.isNotEmpty()) { "评论内容不能为空" }
-            when (source) {
-                ContentSource.Jm -> jmCatalogProvider.postComment(id, normalized, replyTo, requireJmCookies())
-                ContentSource.Bika -> bikaCatalogProvider.postComment(id, normalized, replyTo)
-                ContentSource.Copy -> notImplemented("Copy comment write")
-                ContentSource.PluginExt -> throw IllegalStateException("插件数据源由应用层路由")
-            }
-            catalogCacheStore.invalidatePrefix("comments:${source.name}:$id:")
+            sources[source].postComment(id, normalized, replyTo)
+            catalogCacheStore.invalidatePrefix("comments:${source.id}:$id:")
         }
 
         override suspend fun checkin(source: ContentSource): CheckinResult {
-            notImplemented("local check-in")
+            return sources[source].checkin()
         }
     }
 
@@ -311,26 +205,6 @@ class LocalProviderFactory(
         override suspend fun saveReaderSettings(settings: ReaderSettings) {
             libraryStore.saveReaderSettings(settings)
         }
-    }
-
-    private suspend fun jmCookies(): Map<String, String> {
-        val token = credentialStore.token(ContentSource.Jm) ?: return emptyMap()
-        val obj = runCatching { Json.parseToJsonElement(token) as? JsonObject }.getOrNull() ?: return emptyMap()
-        return obj.entries.mapNotNull { (name, value) ->
-            value.jsonPrimitive.contentOrNull?.let { name to it }
-        }.toMap()
-    }
-
-    private suspend fun requireJmCookies(): Map<String, String> {
-        val cookies = jmCookies()
-        if (cookies.isEmpty()) {
-            throw IllegalStateException("请先登录 JM 账号")
-        }
-        return cookies
-    }
-
-    private fun notImplemented(feature: String): Nothing {
-        throw UnsupportedOperationException("$feature is not implemented yet")
     }
 
     private companion object {

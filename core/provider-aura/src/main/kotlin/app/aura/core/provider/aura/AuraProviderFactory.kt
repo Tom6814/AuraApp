@@ -38,6 +38,7 @@ class AuraProviderFactory(
     private val serverBaseUrl: String,
     private val localDataPlaneFactory: LocalProviderFactory = LocalProviderFactory(),
     private val sessionStore: AuraSessionStore = InMemoryAuraSessionStore(),
+    outboxStore: HistoryOutboxStore = InMemoryHistoryOutboxStore(),
 ) {
     init {
         require(serverBaseUrl.isNotBlank()) { "Aura server URL must not be blank" }
@@ -45,6 +46,14 @@ class AuraProviderFactory(
 
     private val apiClient: AuraApiClient by lazy {
         AuraApiClient(serverBaseUrl, sessionStore)
+    }
+
+    private val outbox = HistoryOutbox(outboxStore) { apiClient.pushHistory(it) }
+
+    /** Sends queued reading progress. Returns false if some is still waiting. */
+    suspend fun flushHistory(): Boolean {
+        val owner = apiClient.currentUsername() ?: return true
+        return outbox.flush(owner)
     }
 
     fun create(): ClientProviderBundle {
@@ -125,49 +134,49 @@ class AuraProviderFactory(
         private val local: LibraryProvider,
     ) : LibraryProvider {
         override suspend fun history(): List<ReadingHistory> {
+            flushHistory()
             val localHistory = runCatching { local.history() }.getOrDefault(emptyList())
             val remote = runCatching { apiClient.historySince(0) }.getOrNull() ?: return localHistory
-            val localByComic = localHistory.associateBy { "${it.source.name}:${it.comicId}" }
+            val localByComic = localHistory.associateBy { "${it.source.id}:${it.comicId}" }
             remote.forEach { item ->
-                val key = "${item.source.name}:${item.comicId}"
+                val key = "${item.source.id}:${item.comicId}"
                 val localItem = localByComic[key]
                 if (localItem == null || item.updatedAtEpochMillis > localItem.updatedAtEpochMillis) {
                     runCatching { local.saveHistory(item) }
                 }
             }
             return (localHistory + remote)
-                .groupBy { "${it.source.name}:${it.comicId}" }
+                .groupBy { "${it.source.id}:${it.comicId}" }
                 .mapNotNull { (_, entries) -> entries.maxByOrNull { it.updatedAtEpochMillis } }
                 .sortedByDescending { it.updatedAtEpochMillis }
         }
 
         override suspend fun saveHistory(entry: ReadingHistory) {
-            runCatching { local.saveHistory(entry) }
-            try {
-                apiClient.pushHistory(
-                    listOf(
-                        HistorySyncItem(
-                            clientMutationId = "manual-${entry.source.name.lowercase()}-${entry.comicId}-${entry.updatedAtEpochMillis}",
-                            source = entry.source,
-                            comicId = entry.comicId,
-                            chapterId = entry.chapterId,
-                            pageIndex = entry.pageIndex,
-                            progress = entry.progress,
-                            updatedAtEpochMillis = entry.updatedAtEpochMillis,
-                            comicTitle = entry.comicTitle,
-                            chapterTitle = entry.chapterTitle,
-                        ),
-                    ),
-                )
-            } catch (_: Exception) {
-                // 本地已保存，服务端推送失败时下次同步再补
-            }
+            local.saveHistory(entry)
+            val owner = apiClient.currentUsername() ?: return
+            outbox.add(
+                owner,
+                HistorySyncItem(
+                    clientMutationId = "manual-${entry.source.id}-${entry.comicId}-${entry.updatedAtEpochMillis}",
+                    source = entry.source,
+                    comicId = entry.comicId,
+                    chapterId = entry.chapterId,
+                    pageIndex = entry.pageIndex,
+                    progress = entry.progress,
+                    updatedAtEpochMillis = entry.updatedAtEpochMillis,
+                    comicTitle = entry.comicTitle,
+                    chapterTitle = entry.chapterTitle,
+                ),
+            )
+            outbox.flush(owner)
         }
 
-        override suspend fun readerSettings(): ReaderSettings = apiClient.readerSettings()
+        // The server keeps only the preload count, so the device copy is the complete one.
+        override suspend fun readerSettings(): ReaderSettings = local.readerSettings()
 
         override suspend fun saveReaderSettings(settings: ReaderSettings) {
-            apiClient.saveReaderSettings(settings)
+            local.saveReaderSettings(settings)
+            runCatching { apiClient.saveReaderSettings(settings) }
         }
     }
 
@@ -210,8 +219,6 @@ class AuraProviderFactory(
             return apiClient.pushHistory(items)
         }
 
-        override suspend fun readerSettings(): ReaderSettings = apiClient.readerSettings()
-
         override suspend fun saveReaderSettings(settings: ReaderSettings) {
             apiClient.saveReaderSettings(settings)
         }
@@ -229,7 +236,4 @@ class AuraProviderFactory(
         override suspend fun delete(id: String) = apiClient.deleteDownloadTask(id)
     }
 
-    private fun notImplemented(feature: String): Nothing {
-        throw UnsupportedOperationException("$feature is not implemented yet; baseUrl=$serverBaseUrl")
-    }
 }
