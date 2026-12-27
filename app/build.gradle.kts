@@ -2,11 +2,22 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
+    id("com.facebook.react")
+}
+
+react {
+    root = rootDir
+    reactNativeDir = rootDir.resolve("node_modules/react-native")
+    codegenDir = rootDir.resolve("node_modules/@react-native/codegen")
+    entryFile = rootDir.resolve("index.js")
+    autolinkLibrariesWithApp()
 }
 
 android {
     namespace = "app.aura"
-    compileSdk = 35
+    compileSdk = 37
+    buildToolsVersion = "37.0.0"
+    ndkVersion = "28.2.13676358"
 
     defaultConfig {
         applicationId = "app.aura"
@@ -39,6 +50,8 @@ android {
 }
 
 dependencies {
+    implementation("com.facebook.react:react-android")
+    implementation("com.facebook.react:hermes-android")
     implementation("com.dylibso.chicory:runtime:1.3.0")
     implementation("androidx.webkit:webkit:1.12.1")
     implementation(project(":core:domain"))
