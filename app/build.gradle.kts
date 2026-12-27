@@ -12,8 +12,8 @@ android {
         applicationId = "app.aura"
         minSdk = 26
         targetSdk = 35
-        versionCode = 22
-        versionName = "0.15.0-alpha.1"
+        versionCode = 23
+        versionName = "0.15.1-alpha.1"
     }
 
     buildTypes {
