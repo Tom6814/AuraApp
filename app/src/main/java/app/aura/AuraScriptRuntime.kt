@@ -67,6 +67,41 @@ object AuraScriptRuntime {
 
         /** 当前章节标记列表 JSON 数组。 */
         fun listMarks(): String = "[]"
+
+        /** 漫画详情 JSON。payload {source,id}。 */
+        fun comicDetail(payload: String): String = "{}"
+
+        /** 漫画评论 JSON 数组。payload {source,id,page}。 */
+        fun comicComments(payload: String): String = "[]"
+
+        /** 收藏列表 JSON。payload {source,page}。 */
+        fun favorites(payload: String): String = "[]"
+
+        /** 设置收藏。payload {source,id,favorite}。 */
+        fun setFavorite(payload: String): String = "{}"
+
+        /** 调宿主配置的 AI 大脑（密钥不出沙箱）。payload {prompt}，返回 {text} 或 {error}。 */
+        fun aiAsk(payload: String): String = org.json.JSONObject().put("error", "宿主不支持 AI").toString()
+
+        /** 发评论。payload {source,id,content,replyTo?}。 */
+        fun postComment(payload: String): String = "{}"
+
+        /** 签到。payload {source}。 */
+        fun checkin(payload: String): String = "{}"
+
+        /** 账户绑定状态。payload {source}。 */
+        fun accountState(payload: String): String = "{}"
+
+        /** 小说列表/搜索/详情。 */
+        fun novelList(payload: String): String = "[]"
+        fun novelSearch(payload: String): String = "[]"
+        fun novelDetail(payload: String): String = "{}"
+
+        /** 打开漫画详情页（导航动作）。payload {source,id}。 */
+        fun openComic(payload: String): String? = "宿主不支持导航"
+
+        /** 下载队列状态 JSON。 */
+        fun downloads(): String = "[]"
     }
 
     sealed interface InvokeResult {
@@ -147,6 +182,57 @@ object AuraScriptRuntime {
             listMarks: function() {
                 var raw = _host_call('listMarks', '');
                 try { return JSON.parse(raw || '[]'); } catch (e) { return []; }
+            },
+            comicDetail: function(source, id) {
+                var raw = _host_call('comicDetail', JSON.stringify({source: source, id: String(id)}));
+                try { return JSON.parse(raw || '{}'); } catch (e) { return {}; }
+            },
+            comicComments: function(source, id, page) {
+                var raw = _host_call('comicComments', JSON.stringify({source: source, id: String(id), page: page || 1}));
+                try { return JSON.parse(raw || '[]'); } catch (e) { return []; }
+            },
+            favorites: function(source, page) {
+                var raw = _host_call('favorites', JSON.stringify({source: source, page: page || 1}));
+                try { return JSON.parse(raw || '[]'); } catch (e) { return []; }
+            },
+            setFavorite: function(source, id, fav) {
+                var raw = _host_call('setFavorite', JSON.stringify({source: source, id: String(id), favorite: !!fav}));
+                try { var r = JSON.parse(raw || '{}'); if (r.error) throw new Error(String(r.error)); return r; } catch (e) { throw new Error(String(e && e.message || e)); }
+            },
+            postComment: function(source, id, content, replyTo) {
+                var raw = _host_call('postComment', JSON.stringify({source: source, id: String(id), content: String(content || ''), replyTo: replyTo || null}));
+                try { var r = JSON.parse(raw || '{}'); if (r.error) throw new Error(String(r.error)); return r; } catch (e) { throw new Error(String(e && e.message || e)); }
+            },
+            checkin: function(source) {
+                var raw = _host_call('checkin', JSON.stringify({source: source}));
+                try { return JSON.parse(raw || '{}'); } catch (e) { return {}; }
+            },
+            accountState: function(source) {
+                var raw = _host_call('accountState', JSON.stringify({source: source}));
+                try { return JSON.parse(raw || '{}'); } catch (e) { return {}; }
+            },
+            novelList: function(source, page) {
+                var raw = _host_call('novelList', JSON.stringify({source: source, page: page || 1}));
+                try { return JSON.parse(raw || '[]'); } catch (e) { return []; }
+            },
+            novelSearch: function(source, query, page) {
+                var raw = _host_call('novelSearch', JSON.stringify({source: source, query: query, page: page || 1}));
+                try { return JSON.parse(raw || '[]'); } catch (e) { return []; }
+            },
+            novelDetail: function(source, id) {
+                var raw = _host_call('novelDetail', JSON.stringify({source: source, id: String(id)}));
+                try { return JSON.parse(raw || '{}'); } catch (e) { return {}; }
+            },
+            openComic: function(source, id) {
+                return _host_call('openComic', JSON.stringify({source: source, id: String(id)}));
+            },
+            downloads: function() {
+                var raw = _host_call('downloads', '');
+                try { return JSON.parse(raw || '[]'); } catch (e) { return []; }
+            },
+            aiAsk: function(prompt) {
+                var raw = _host_call('aiAsk', JSON.stringify({prompt: String(prompt || '')}));
+                try { var r = JSON.parse(raw || '{}'); if (r.error) throw new Error(String(r.error)); return String(r.text || ''); } catch (e) { throw new Error(String(e && e.message || e)); }
             },
             httpGet: function(url) {
                 var result = _host_call('httpGet', String(url));
@@ -348,6 +434,19 @@ object AuraScriptRuntime {
             "runtime" -> bridge.runtime()
             "addMark" -> bridge.addMark(payload.orEmpty())
             "listMarks" -> bridge.listMarks()
+            "comicDetail" -> bridge.comicDetail(payload.orEmpty())
+            "comicComments" -> bridge.comicComments(payload.orEmpty())
+            "favorites" -> bridge.favorites(payload.orEmpty())
+            "setFavorite" -> bridge.setFavorite(payload.orEmpty())
+            "aiAsk" -> bridge.aiAsk(payload.orEmpty())
+            "postComment" -> bridge.postComment(payload.orEmpty())
+            "checkin" -> bridge.checkin(payload.orEmpty())
+            "accountState" -> bridge.accountState(payload.orEmpty())
+            "novelList" -> bridge.novelList(payload.orEmpty())
+            "novelSearch" -> bridge.novelSearch(payload.orEmpty())
+            "novelDetail" -> bridge.novelDetail(payload.orEmpty())
+            "openComic" -> bridge.openComic(payload.orEmpty()).orEmpty()
+            "downloads" -> bridge.downloads()
             else -> "未知宿主接口：$name"
         }
     }
@@ -409,6 +508,180 @@ class ScriptPluginHostBridge(
         return runCatching {
             kotlinx.coroutines.runBlocking { provider(json.optString("source", "JM")) }
         }.getOrDefault("[]")
+    }
+
+    private fun parseSource(raw: String): app.aura.core.domain.ContentSource {
+        return runCatching { app.aura.core.domain.ContentSource.valueOf(raw) }
+            .getOrDefault(app.aura.core.domain.ContentSource.Jm)
+    }
+
+    override fun comicDetail(payload: String): String {
+        val provider = AuraProviders.current ?: return "{}"
+        val json = org.json.JSONObject(payload)
+        return runCatching {
+            kotlinx.coroutines.runBlocking {
+                val d = provider.catalog.comic(parseSource(json.optString("source", "Jm")), json.optString("id"))
+                val chapters = org.json.JSONArray()
+                d.chapters.forEach { c ->
+                    chapters.put(org.json.JSONObject().put("id", c.id).put("title", c.title))
+                }
+                org.json.JSONObject()
+                    .put("id", d.summary.id)
+                    .put("title", d.summary.title)
+                    .put("author", d.summary.author ?: "")
+                    .put("coverUrl", d.summary.coverUrl ?: "")
+                    .put("tags", org.json.JSONArray(d.summary.tags))
+                    .put("description", d.description ?: "")
+                    .put("isFavorite", d.isFavorite ?: false)
+                    .put("chapters", chapters)
+                    .toString()
+            }
+        }.getOrElse { org.json.JSONObject().put("error", it.message ?: "详情获取失败").toString() }
+    }
+
+    override fun comicComments(payload: String): String {
+        val provider = AuraProviders.current ?: return "[]"
+        val json = org.json.JSONObject(payload)
+        return runCatching {
+            kotlinx.coroutines.runBlocking {
+                val page = provider.catalog.comments(parseSource(json.optString("source", "Jm")), json.optString("id"), json.optInt("page", 1))
+                val array = org.json.JSONArray()
+                page.items.forEach { c ->
+                    array.put(org.json.JSONObject()
+                        .put("id", c.id).put("author", c.author).put("content", c.content)
+                        .put("createdAt", c.createdAt ?: "").put("likes", c.likes).put("replyCount", c.replyCount))
+                }
+                array.toString()
+            }
+        }.getOrElse { "[]" }
+    }
+
+    override fun favorites(payload: String): String {
+        val provider = AuraProviders.current ?: return "[]"
+        val json = org.json.JSONObject(payload)
+        return runCatching {
+            kotlinx.coroutines.runBlocking {
+                val page = provider.account.favorites(parseSource(json.optString("source", "Jm")), json.optInt("page", 1))
+                val array = org.json.JSONArray()
+                page.items.forEach { c ->
+                    array.put(org.json.JSONObject().put("id", c.id).put("title", c.title).put("author", c.author ?: ""))
+                }
+                array.toString()
+            }
+        }.getOrElse { "[]" }
+    }
+
+    override fun setFavorite(payload: String): String {
+        val provider = AuraProviders.current
+            ?: return org.json.JSONObject().put("error", "数据源未就绪").toString()
+        val json = org.json.JSONObject(payload)
+        return runCatching {
+            kotlinx.coroutines.runBlocking {
+                provider.account.setFavorite(parseSource(json.optString("source", "Jm")), json.optString("id"), json.optBoolean("favorite"))
+                org.json.JSONObject().put("ok", true).toString()
+            }
+        }.getOrElse { org.json.JSONObject().put("error", it.message ?: "收藏操作失败").toString() }
+    }
+
+    override fun postComment(payload: String): String {
+        val provider = AuraProviders.current
+            ?: return org.json.JSONObject().put("error", "数据源未就绪").toString()
+        val json = org.json.JSONObject(payload)
+        return runCatching {
+            kotlinx.coroutines.runBlocking {
+                provider.account.postComment(
+                    parseSource(json.optString("source", "Jm")),
+                    json.optString("id"),
+                    json.optString("content"),
+                    json.optString("replyTo").takeIf { it.isNotBlank() && it != "null" },
+                )
+                org.json.JSONObject().put("ok", true).toString()
+            }
+        }.getOrElse { org.json.JSONObject().put("error", it.message ?: "评论发布失败").toString() }
+    }
+
+    override fun checkin(payload: String): String {
+        val provider = AuraProviders.current
+            ?: return org.json.JSONObject().put("error", "数据源未就绪").toString()
+        val json = org.json.JSONObject(payload)
+        return runCatching {
+            kotlinx.coroutines.runBlocking {
+                val result = provider.account.checkin(parseSource(json.optString("source", "Jm")))
+                org.json.JSONObject().put("ok", true).put("message", result.toString()).toString()
+            }
+        }.getOrElse { org.json.JSONObject().put("error", it.message ?: "签到失败").toString() }
+    }
+
+    override fun accountState(payload: String): String {
+        val provider = AuraProviders.current ?: return "{}"
+        val json = org.json.JSONObject(payload)
+        return runCatching {
+            kotlinx.coroutines.runBlocking {
+                provider.account.state(parseSource(json.optString("source", "Jm"))).toString()
+            }
+        }.getOrDefault("{}")
+    }
+
+    override fun novelList(payload: String): String {
+        val provider = AuraProviders.current ?: return "[]"
+        val json = org.json.JSONObject(payload)
+        return runCatching {
+            kotlinx.coroutines.runBlocking {
+                val page = provider.novel.list(parseSource(json.optString("source", "Jm")), json.optInt("page", 1))
+                val array = org.json.JSONArray()
+                page.items.forEach { n ->
+                    array.put(org.json.JSONObject().put("id", n.id).put("title", n.title))
+                }
+                array.toString()
+            }
+        }.getOrDefault("[]")
+    }
+
+    override fun novelSearch(payload: String): String {
+        val provider = AuraProviders.current ?: return "[]"
+        val json = org.json.JSONObject(payload)
+        return runCatching {
+            kotlinx.coroutines.runBlocking {
+                val page = provider.novel.search(parseSource(json.optString("source", "Jm")), json.optString("query"), json.optInt("page", 1))
+                val array = org.json.JSONArray()
+                page.items.forEach { n ->
+                    array.put(org.json.JSONObject().put("id", n.id).put("title", n.title))
+                }
+                array.toString()
+            }
+        }.getOrDefault("[]")
+    }
+
+    override fun novelDetail(payload: String): String {
+        val provider = AuraProviders.current ?: return "{}"
+        val json = org.json.JSONObject(payload)
+        return runCatching {
+            kotlinx.coroutines.runBlocking {
+                val d = provider.novel.novel(parseSource(json.optString("source", "Jm")), json.optString("id"))
+                org.json.JSONObject().put("title", d.toString().take(200)).toString()
+            }
+        }.getOrDefault("{}")
+    }
+
+    override fun downloads(): String {
+        return runCatching {
+            AndroidDownloadStore.queueJson(appContext)
+        }.getOrDefault("[]")
+    }
+
+    override fun aiAsk(payload: String): String {
+        val prompt = runCatching { org.json.JSONObject(payload).optString("prompt") }.getOrDefault("")
+        if (prompt.isBlank()) return org.json.JSONObject().put("error", "prompt 为空").toString()
+        if (prompt.length > 4000) return org.json.JSONObject().put("error", "prompt 过长").toString()
+        return runCatching {
+            kotlinx.coroutines.runBlocking {
+                kotlinx.coroutines.withTimeout(30_000) {
+                    val text = AiBridgeAsk.ask(appContext, prompt)
+                    if (text != null) org.json.JSONObject().put("text", text).toString()
+                    else org.json.JSONObject().put("error", "AI 未配置或请求失败").toString()
+                }
+            }
+        }.getOrElse { org.json.JSONObject().put("error", it.message ?: "AI 调用失败").toString() }
     }
 
     override fun runtime(): String = RuntimeState.snapshotJson(appContext)
@@ -478,6 +751,11 @@ class ScriptPluginHostBridge(
         return null
     }
 
+    override fun openComic(payload: String): String? {
+        val json = org.json.JSONObject(payload)
+        return ComicNavigator.open(json.optString("source", "Jm"), json.optString("id"))
+    }
+
     override fun history(): String {
         val provider = historyProvider ?: return "[]"
         return runCatching {
@@ -528,6 +806,21 @@ class ScriptPluginHostBridge(
     override fun getPref(key: String): String? = prefs().getString(key, null)
 
     private fun prefs() = appContext.getSharedPreferences("aura_plugin_data_$pluginId", AndroidContext.MODE_PRIVATE)
+}
+
+/** 漫画详情导航全局分发：UI 层注册 handler，插件 aura.openComic 走到这里。 */
+object ComicNavigator {
+    @Volatile
+    private var handler: ((source: String, id: String) -> String?)? = null
+
+    fun register(handlerFunc: (source: String, id: String) -> String?) {
+        handler = handlerFunc
+    }
+
+    fun open(source: String, id: String): String? {
+        val h = handler ?: return "导航未就绪"
+        return h(source, id)
+    }
 }
 
 /** 插件导航全局分发：UI 层注册处理器，脚本 aura.openPage 走到这里。 */

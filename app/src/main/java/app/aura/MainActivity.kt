@@ -837,6 +837,20 @@ private fun HomeScreen(
     val immersiveReader = readerActive && selectedTab == HomeTab.Browse
     val browseSubpage = selectedTab == HomeTab.Browse && browseDepth > 1
 
+    DisposableEffect(Unit) {
+        ComicNavigator.register { source, id ->
+            val src = runCatching { app.aura.core.domain.ContentSource.valueOf(source) }
+                .getOrDefault(app.aura.core.domain.ContentSource.Jm)
+            catalogOpenRequest = CatalogOpenRequest.Detail(
+                app.aura.core.domain.ComicSummary(id = id, source = src, title = "")
+            )
+            returnToLibrary = false
+            selectedTab = HomeTab.Browse
+            null
+        }
+        onDispose { }
+    }
+
     LaunchedEffect(selectedTab) {
         if (selectedTab != HomeTab.Browse) {
             readerActive = false

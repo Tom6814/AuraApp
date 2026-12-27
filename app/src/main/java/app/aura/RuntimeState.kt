@@ -57,6 +57,33 @@ object RuntimeState {
         }
     }
 
+    // ---- 详情页运行时（进入详情写入，退出清空——详情页不需要快照因为不会"接着看"） ----
+    data class DetailSnapshot(
+        val source: String = "",
+        val comicId: String = "",
+        val comicTitle: String = "",
+    )
+
+    val detail = mutableStateOf(DetailSnapshot())
+
+    fun updateDetail(snapshot: DetailSnapshot) {
+        detail.value = snapshot
+    }
+
+    fun clearDetail() {
+        detail.value = DetailSnapshot()
+    }
+
+    fun detailJson(): JSONObject = JSONObject().apply {
+        val d = detail.value
+        put("active", d.comicId.isNotBlank())
+        if (d.comicId.isNotBlank()) {
+            put("source", d.source)
+            put("comicId", d.comicId)
+            put("comicTitle", d.comicTitle)
+        }
+    }
+
     // ---- 章节标记（持久化：用户在阅读时对当前话打的标记/笔记） ----
     data class ChapterMark(
         val pageIndex: Int,
@@ -114,6 +141,7 @@ object RuntimeState {
     fun snapshotJson(context: Context): String {
         return JSONObject()
             .put("reader", readerJson())
+            .put("detail", detailJson())
             .put("marks", marksJson(context))
             .toString()
     }

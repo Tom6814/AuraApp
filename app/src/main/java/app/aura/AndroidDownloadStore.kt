@@ -145,6 +145,19 @@ object AndroidDownloadStore {
         }.getOrNull()
     }
 
+    fun queueJson(context: android.content.Context): String {
+        val array = org.json.JSONArray()
+        entries.values.forEach { e ->
+            array.put(org.json.JSONObject()
+                .put("comicId", e.comicId)
+                .put("chapterId", e.chapterId)
+                .put("title", e.comicTitle)
+                .put("status", e.status)
+                .put("progress", if (e.pageCount > 0) e.doneCount.toDouble() / e.pageCount else 0.0))
+        }
+        return array.toString()
+    }
+
     fun enqueue(
         comic: ComicSummary,
         chapter: ChapterSummary,

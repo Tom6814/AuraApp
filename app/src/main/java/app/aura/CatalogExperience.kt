@@ -1423,6 +1423,18 @@ private fun ComicDetailScreen(
     var accountCanFavorite by remember(comic.source, comic.id) { mutableStateOf(false) }
     var accountCanComment by remember(comic.source, comic.id) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+
+    // 详情页运行时上报：插件/AI 可读"正在看哪部漫画的详情"
+    androidx.compose.runtime.DisposableEffect(comic.source, comic.id) {
+        RuntimeState.updateDetail(
+            RuntimeState.DetailSnapshot(
+                source = comic.source.name,
+                comicId = comic.id,
+                comicTitle = comic.title,
+            )
+        )
+        onDispose { RuntimeState.clearDetail() }
+    }
     val detailScrollState = rememberScrollState()
 
     LaunchedEffect(comic.source, comic.id) {

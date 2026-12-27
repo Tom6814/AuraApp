@@ -275,6 +275,42 @@ class AiClient(private val context: Context) {
     }
 }
 
+/** 插件沙箱的 AI 通道：用宿主已配置的大脑转发问答，密钥永不出宿主。 */
+object AiBridgeAsk {
+    private val client = OkHttpClient()
+
+    fun ask(context: Context, prompt: String): String? {
+        val key = AiSettings.apiKey(context) ?: return null
+        val payload = buildJsonObject {
+            put("model", AiSettings.model(context))
+            putJsonArray("messages") {
+                add(buildJsonObject {
+                    put("role", "user")
+                    put("content", prompt)
+                })
+            }
+            put("temperature", 0.4)
+        }.toString()
+        val request = Request.Builder()
+            .url("${AiSettings.endpoint(context)}/chat/completions")
+            .header("Authorization", "Bearer $key")
+            .header("Content-Type", "application/json")
+            .post(payload.toRequestBody("application/json".toMediaType()))
+            .build()
+        return runCatching {
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return null
+                val body = response.body?.string().orEmpty()
+                val root = kotlinx.serialization.json.Json.parseToJsonElement(body).jsonObject
+                val choices = root["choices"] as? JsonArray ?: return null
+                val first = choices.firstOrNull() as? JsonObject ?: return null
+                val message = first["message"] as? JsonObject ?: return null
+                message["content"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+            }
+        }.getOrNull()
+    }
+}
+
 object AiSystemPrompt {
     fun build(context: Context): String {
         val layout = buildString {
@@ -354,12 +390,33 @@ actions 和 contributes 至少写一个。想改界面就用 contributes——�
 
 用户说"给阅读器加XX功能/按钮"→ 用 readerActions；"做个XX页面"→ pages+menuEntries；"在详情页加XX"→ detailModules。写完提示用户去插件页启用查看效果。
 
-# 插件可用的运行时接口（写插件时重要）
-- aura.runtime() → 当前运行时状态 JSON：reader.active/comicId/comicTitle/chapterTitle/chapterIndex/pageIndex/pageCount/pageMode——**想知道"用户在读什么"必须用它，禁止猜**
-- aura.addMark(note) → 给当前章节当前页打标记（用户在阅读中说"帮我标记一下"就走这个）
-- aura.listMarks() → 当前章节的标记列表
-- aura.readerSettings()/aura.setReaderSetting(key,value) → 阅读器设置读写
-需要运行时信息的插件（比如"给当前漫画做笔记"类）先用 aura.runtime() 拿真相，拿不到（reader.active=false）就如实告诉用户"请先打开一本漫画"。
+# 插件能力全景（创造时自由调用——这就是你的工具箱）
+**运行时状态**：
+- aura.runtime() → {reader:{active,inReader,comicId,comicTitle,chapterTitle,chapterIndex,pageIndex,pageCount,pageMode}, detail:{active,comicId,comicTitle}, marks:[...]}——想知道"用户在干嘛"必须用它，禁止猜
+**漫画数据**：
+- aura.catalogSearch(source, query, page) → 搜索漫画
+- aura.catalogHome(source) → 首页区块
+- aura.comicDetail(source, id) → 详情全量：title/author/tags/description/chapters/isFavorite
+- aura.comicComments(source, id, page) → 评论列表
+**收藏/评论/账户**：
+- aura.favorites(source, page) / aura.setFavorite(source, id, true|false)
+- aura.postComment(source, id, content, replyTo?) → 发评论
+- aura.checkin(source) → 签到；aura.accountState(source) → 账户状态
+**小说**：
+- aura.novelList(source, page) / aura.novelSearch(source, query, page) / aura.novelDetail(source, id)
+**阅读器**：
+- aura.addMark(note) → 给当前章节当前页打标记；aura.listMarks()
+- aura.readerSettings() / aura.setReaderSetting(key, value)
+**导航/界面**：
+- aura.openComic(source, id) → 打开漫画详情页；aura.openPage(pageId) → 打开插件页面
+- aura.notify(title, body) → 系统通知（需权限）；aura.downloads() → 下载队列状态
+**AI 能力**：
+- aura.aiAsk(prompt) → 调用用户配置的 AI 大脑问答——插件可以直接用 AI！（密钥不出沙箱，不用你管配置）
+**存储/网络**：
+- aura.getPref(key)/aura.setPref(key, value) → 插件私有存储
+- aura.httpGet(url) → 联网（需 Network 权限）；aura.history() → 阅读历史
+
+创造插件时优先组合这些能力——它们覆盖了 app 的完整功能面。需要运行时信息的先用 aura.runtime() 拿真相，拿不到（reader.active=false）就如实告诉用户"请先打开一本漫画"。
 
 # 当前运行时状态（实时真相）
 $runtime
