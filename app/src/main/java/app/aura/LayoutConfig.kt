@@ -116,7 +116,7 @@ object LayoutConfig {
 
     // ---- 详情页区块注册表：五个内建区块 + 插件模块，全部可排序/可显隐 ----
     // 这是"AI 像改 HTML 一样改页面"的第一块试验田
-    val detailSectionOrder = mutableStateOf(listOf("info", "description", "chapters", "comments", "plugins"))
+    val detailSectionOrder = mutableStateOf(listOf("info", "description", "actions", "chapters", "comments", "plugins"))
     val detailHiddenSections = mutableStateOf(setOf<String>())
 
     fun loadDetailSections(context: Context) {
@@ -125,7 +125,7 @@ object LayoutConfig {
             val parsed = stored.split(",").filter { it.isNotBlank() }
             if (parsed.isNotEmpty()) {
                 // 兜底：缺漏的内建区块补到末尾，防配置残缺丢功能
-                val builtins = listOf("info", "description", "chapters", "comments", "plugins")
+                val builtins = listOf("info", "description", "actions", "chapters", "comments", "plugins")
                 detailSectionOrder.value = parsed + builtins.filter { it !in parsed }
             }
         }

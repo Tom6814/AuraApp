@@ -1515,6 +1515,12 @@ private fun ComicDetailScreen(
                         .fillMaxSize()
                         .verticalScroll(detailScrollState),
                 ) {
+                    // ---- 详情页区块注册表渲染：AI 可排序/显隐/注入——像改 HTML 一样改这个页面 ----
+                    val detailContribTick = rememberContributionTick(ContributionSlots.DETAIL_MODULES)
+                    val detailContribs = remember(detailContribTick) {
+                        AuraKernel.contributions.contributions(ContributionSlots.DETAIL_MODULES)
+                    }
+                    val sectionInfo: @Composable () -> Unit = {
                     Row(modifier = Modifier.padding(top = 8.dp)) {
                         Card(
                             shape = RoundedCornerShape(22.dp),
@@ -1558,6 +1564,9 @@ private fun ComicDetailScreen(
                             )
                         }
                     }
+                    }
+
+                    val sectionDescription: @Composable () -> Unit = {
                     val description = loaded?.description
                     if (!description.isNullOrBlank() && !LayoutConfig.detailHideDescription.value) {
                         Text(
@@ -1567,6 +1576,9 @@ private fun ComicDetailScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                    }
+
+                    val sectionActions: @Composable () -> Unit = {
                     Row(
                         modifier = Modifier.padding(top = 18.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -1626,6 +1638,9 @@ private fun ComicDetailScreen(
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
+                    }
+
+                    val sectionChapters: @Composable () -> Unit = {
                     Text(
                         text = "章节",
                         modifier = Modifier.padding(top = 24.dp),
@@ -1688,7 +1703,9 @@ private fun ComicDetailScreen(
                             }
                         }
                     }
-                    if (!LayoutConfig.detailHideComments.value) {
+                    }
+
+                    val sectionComments: @Composable () -> Unit = {
                     Text(
                         text = "评论",
                         modifier = Modifier.padding(top = 26.dp),
@@ -1904,11 +1921,9 @@ private fun ComicDetailScreen(
                             Text(if (commentsLoadingMore) "加载中…" else "加载更多评论")
                         }
                     }
-                    // 贡献点插槽：脚本插件的详情模块
-                    val detailContribTick = rememberContributionTick(ContributionSlots.DETAIL_MODULES)
-                    val detailContribs = remember(detailContribTick) {
-                        AuraKernel.contributions.contributions(ContributionSlots.DETAIL_MODULES)
                     }
+
+                    val sectionPlugins: @Composable () -> Unit = {
                     detailContribs.forEach { contribution ->
                         val moduleTitle = contribution.payload["title"]?.jsonPrimitive?.contentOrNull.orEmpty()
                         Column(modifier = Modifier.padding(top = 16.dp)) {
@@ -1929,8 +1944,27 @@ private fun ComicDetailScreen(
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.height(24.dp))
                     }
+
+                    val detailOrder = LayoutConfig.detailSectionOrder.value
+                    val detailHidden = LayoutConfig.detailHiddenSections.value
+                    // 兼容旧开关：legacy hide 设置并入 hidden 集
+                    val detailHiddenAll = detailHidden +
+                        (if (LayoutConfig.detailHideDescription.value) setOf("description") else emptySet()) +
+                        (if (LayoutConfig.detailHideComments.value) setOf("comments") else emptySet())
+                    detailOrder.forEach { sectionKey ->
+                        if (sectionKey !in detailHiddenAll) {
+                            when (sectionKey) {
+                                "info" -> sectionInfo()
+                                "description" -> sectionDescription()
+                                "actions" -> sectionActions()
+                                "chapters" -> sectionChapters()
+                                "comments" -> sectionComments()
+                                "plugins" -> sectionPlugins()
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(24.dp))
                 }
             }
         }

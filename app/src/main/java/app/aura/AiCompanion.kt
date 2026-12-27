@@ -410,6 +410,10 @@ actions 和 contributes 至少写一个。想改界面就用 contributes——�
 **导航/界面**：
 - aura.openComic(source, id) → 打开漫画详情页；aura.openPage(pageId) → 打开插件页面
 - aura.notify(title, body) → 系统通知（需权限）；aura.downloads() → 下载队列状态
+**页面改造（像改 HTML 一样改内建页面）**：
+- aura.pageTree("detail") → 读详情页结构：六个区块 info/description/actions/chapters/comments/plugins 的当前顺序与显隐
+- aura.patchPage("detail", {order:[...], hide:[...], show:[...]}) → 重排/隐藏/显示区块，立即生效且持久化
+  用户说"把评论区藏起来"/"章节列表挪到最上面"就走这个——不用写插件，直接 patchPage
 **AI 能力**：
 - aura.aiAsk(prompt) → 调用用户配置的 AI 大脑问答——插件可以直接用 AI！（密钥不出沙箱，不用你管配置）
 **存储/网络**：

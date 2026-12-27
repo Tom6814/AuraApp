@@ -68,6 +68,12 @@ object AuraScriptRuntime {
         /** 当前章节标记列表 JSON 数组。 */
         fun listMarks(): String = "[]"
 
+        /** 页面结构树 JSON。payload {page}——AI 改页面前先读它。 */
+        fun pageTree(payload: String): String = org.json.JSONObject().put("error", "宿主不支持页面树").toString()
+
+        /** 页面结构补丁。payload {page, order?, hide?, show?}——重排/显隐区块。 */
+        fun patchPage(payload: String): String = org.json.JSONObject().put("error", "宿主不支持页面补丁").toString()
+
         /** 漫画详情 JSON。payload {source,id}。 */
         fun comicDetail(payload: String): String = "{}"
 
@@ -703,6 +709,55 @@ class ScriptPluginHostBridge(
     }
 
     override fun listMarks(): String = RuntimeState.marksJson(appContext).toString()
+
+    override fun pageTree(payload: String): String {
+        val page = org.json.JSONObject(payload.ifBlank { "{}" }).optString("page")
+        return when (page) {
+            "detail" -> org.json.JSONObject()
+                .put("page", "detail")
+                .put("order", org.json.JSONArray(LayoutConfig.detailSectionOrder.value.toList()))
+                .put("hidden", org.json.JSONArray(LayoutConfig.detailHiddenSections.value.toList()))
+                .put("sections", org.json.JSONArray()
+                    .put(org.json.JSONObject().put("id", "info").put("label", "封面与标题"))
+                    .put(org.json.JSONObject().put("id", "description").put("label", "简介"))
+                    .put(org.json.JSONObject().put("id", "actions").put("label", "操作按钮（收藏/评论跳转）"))
+                    .put(org.json.JSONObject().put("id", "chapters").put("label", "章节列表"))
+                    .put(org.json.JSONObject().put("id", "comments").put("label", "评论区"))
+                    .put(org.json.JSONObject().put("id", "plugins").put("label", "插件模块区")))
+                .toString()
+            else -> org.json.JSONObject().put("error", "页面 $page 尚未解构——目前支持：detail").toString()
+        }
+    }
+
+    override fun patchPage(payload: String): String {
+        val json = org.json.JSONObject(payload.ifBlank { "{}" })
+        val page = json.optString("page")
+        if (page != "detail") {
+            return org.json.JSONObject().put("error", "页面 $page 尚未解构——目前支持：detail").toString()
+        }
+        val orderArr = json.optJSONArray("order")
+        if (orderArr != null) {
+            val order = (0 until orderArr.length()).map { orderArr.getString(it) }
+            val valid = setOf("info", "description", "actions", "chapters", "comments", "plugins")
+            val cleaned = order.filter { it in valid }
+            if (cleaned.isNotEmpty()) {
+                LayoutConfig.setDetailSectionOrder(appContext, cleaned)
+            }
+        }
+        json.optJSONArray("hide")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                LayoutConfig.setDetailSectionHidden(appContext, arr.getString(i), true)
+            }
+        }
+        json.optJSONArray("show")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                LayoutConfig.setDetailSectionHidden(appContext, arr.getString(i), false)
+            }
+        }
+        return org.json.JSONObject().put("ok", true)
+            .put("order", org.json.JSONArray(LayoutConfig.detailSectionOrder.value.toList()))
+            .toString()
+    }
 
     override fun readerSettings(): String {
         return org.json.JSONObject()
