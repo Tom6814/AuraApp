@@ -37,8 +37,8 @@ import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntSize
-import app.aura.AuraImageRequest
-import app.aura.ReaderImageMetrics
+import app.aura.image.AuraImageRequest
+import app.aura.image.ReaderImageMetrics
 import coil.ImageLoader
 import coil.compose.AsyncImagePainter
 import coil.compose.SubcomposeAsyncImage
@@ -51,6 +51,7 @@ data class ReaderDocument(
     val pages: List<AuraImageRequest>,
     val initialPage: Int,
     val mode: String,
+    val prefetch: Int = 3,
 )
 
 /** A jump request; [nonce] makes repeated jumps to the same page distinct. */
@@ -97,7 +98,7 @@ fun ReaderCanvas(
             .collect { page ->
                 position = page
                 currentOnPage(page)
-                pages.drop(page + 1).take(PREFETCH_PAGES).forEach { request ->
+                pages.drop(page + 1).take(document.prefetch).forEach { request ->
                     imageLoader.enqueue(ImageRequest.Builder(context).data(request).build())
                 }
             }
@@ -221,7 +222,6 @@ private fun ReaderPage(request: AuraImageRequest, imageLoader: ImageLoader, scal
     }
 }
 
-private const val PREFETCH_PAGES = 3
 private const val DOUBLE_TAP_SCALE = 2.5f
 private const val MAX_SCALE = 5f
 private const val DEFAULT_RATIO = 0.72f

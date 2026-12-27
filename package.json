@@ -29,5 +29,15 @@
     "react-test-renderer": "19.3.0",
     "typescript": "^6.0.3"
   },
-  "engines": { "node": ">= 22.13.0" }
+  "engines": {
+    "node": ">= 22.13.0"
+  },
+  "codegenConfig": {
+    "name": "AuraSpec",
+    "type": "all",
+    "jsSrcsDir": "js/specs",
+    "android": {
+      "javaPackageName": "app.aura.specs"
+    }
+  }
 }

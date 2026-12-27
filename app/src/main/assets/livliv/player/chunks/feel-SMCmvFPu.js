@@ -1,1 +1,0 @@
-var e=e=>typeof e==`number`&&Number.isFinite(e)&&e>=0?e:1;export{e as t};

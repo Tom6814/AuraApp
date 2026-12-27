@@ -1,6 +1,6 @@
 buildscript {
     extra.apply {
-        set("minSdkVersion", 26)
+        set("minSdkVersion", 24)
         set("compileSdkVersion", 37)
         set("targetSdkVersion", 35)
         set("buildToolsVersion", "37.0.0")
