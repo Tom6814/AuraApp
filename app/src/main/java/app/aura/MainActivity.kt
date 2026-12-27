@@ -1273,14 +1273,8 @@ private fun SettingsScreen(
             fontWeight = FontWeight.Bold,
         )
         Text(
-            text = "先把最重要的一件事放在这里。更多偏好会随功能逐步加入。",
-            modifier = Modifier.padding(top = 6.dp),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(
-            text = "运行模式",
-            modifier = Modifier.padding(top = 28.dp),
+            text = "账户与模式",
+            modifier = Modifier.padding(top = 20.dp),
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
         )
@@ -1303,6 +1297,16 @@ private fun SettingsScreen(
                 modifier = Modifier.padding(top = 12.dp),
             )
         }
+        AccountSettingsSection(
+            providers = providers,
+            modifier = Modifier.padding(top = 16.dp),
+        )
+        Text(
+            text = "外观",
+            modifier = Modifier.padding(top = 28.dp),
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+        )
         ThemeSettingsSection(
             preset = themePreset,
             themeMode = themeMode,
@@ -1312,10 +1316,10 @@ private fun SettingsScreen(
             onThemeModeChanged = onThemeModeChanged,
             onDynamicColorChanged = onDynamicColorChanged,
             onCustomPrimaryColorChanged = onCustomPrimaryColorChanged,
-            modifier = Modifier.padding(top = 28.dp),
+            modifier = Modifier.padding(top = 12.dp),
         )
         Text(
-            text = "图像处理",
+            text = "阅读",
             modifier = Modifier.padding(top = 28.dp),
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
@@ -1346,25 +1350,45 @@ private fun SettingsScreen(
                 )
             }
         }
-        AccountSettingsSection(
-            providers = providers,
+        Text(
+            text = "AI",
             modifier = Modifier.padding(top = 28.dp),
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
         )
-        AiSettingsSection(modifier = Modifier.padding(top = 28.dp))
-        LayoutSettingsSection(modifier = Modifier.padding(top = 28.dp))
-        DockArrangeSection(modifier = Modifier.padding(top = 28.dp))
-        CrashReportSection(modifier = Modifier.padding(top = 28.dp))
+        AiSettingsSection(modifier = Modifier.padding(top = 12.dp))
+        Text(
+            text = "界面编排",
+            modifier = Modifier.padding(top = 28.dp),
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+        )
+        LayoutSettingsSection(modifier = Modifier.padding(top = 12.dp))
+        DockArrangeSection(modifier = Modifier.padding(top = 16.dp))
+        Text(
+            text = "其他",
+            modifier = Modifier.padding(top = 28.dp),
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+        )
+        CrashReportSection(modifier = Modifier.padding(top = 12.dp))
         // 贡献点插槽：脚本插件的设置区块
         val settingsContribTick = rememberContributionTick(ContributionSlots.SETTINGS_SECTIONS)
         val settingsContribs = remember(settingsContribTick) {
             AuraKernel.contributions.contributions(ContributionSlots.SETTINGS_SECTIONS)
         }
         if (settingsContribs.isNotEmpty()) {
+            Text(
+                text = "插件扩展",
+                modifier = Modifier.padding(top = 28.dp),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+            )
             val settingsContext = LocalContext.current
             val settingsHost = remember { AndroidPluginHost(settingsContext.applicationContext) }
             settingsContribs.forEach { contribution ->
                 val sectionTitle = contribution.payload["title"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                Column(modifier = Modifier.padding(top = 28.dp).fillMaxWidth()) {
+                Column(modifier = Modifier.padding(top = 12.dp).fillMaxWidth()) {
                     if (sectionTitle.isNotBlank()) {
                         Text(
                             text = sectionTitle,
