@@ -27,6 +27,7 @@ object LayoutConfig {
             ?.filter { it.isNotBlank() }
             ?: listOf("browse", "library", "downloads")
         dockHiddenKeys.value = prefs.getStringSet("dock_hidden_keys", emptySet()).orEmpty()
+        loadDetailSections(context)
     }
 
     fun moveDockKey(context: Context, key: String, delta: Int) {
@@ -111,6 +112,35 @@ object LayoutConfig {
     fun setDetailHideComments(context: Context, hidden: Boolean) {
         detailHideComments.value = hidden
         prefs(context).edit().putBoolean("detail_hide_comments", hidden).apply()
+    }
+
+    // ---- 详情页区块注册表：五个内建区块 + 插件模块，全部可排序/可显隐 ----
+    // 这是"AI 像改 HTML 一样改页面"的第一块试验田
+    val detailSectionOrder = mutableStateOf(listOf("info", "description", "chapters", "comments", "plugins"))
+    val detailHiddenSections = mutableStateOf(setOf<String>())
+
+    fun loadDetailSections(context: Context) {
+        val stored = prefs(context).getString("detail_section_order", null)
+        if (!stored.isNullOrBlank()) {
+            val parsed = stored.split(",").filter { it.isNotBlank() }
+            if (parsed.isNotEmpty()) {
+                // 兜底：缺漏的内建区块补到末尾，防配置残缺丢功能
+                val builtins = listOf("info", "description", "chapters", "comments", "plugins")
+                detailSectionOrder.value = parsed + builtins.filter { it !in parsed }
+            }
+        }
+        detailHiddenSections.value = prefs(context).getStringSet("detail_hidden_sections", emptySet()) ?: emptySet()
+    }
+
+    fun setDetailSectionOrder(context: Context, order: List<String>) {
+        detailSectionOrder.value = order
+        prefs(context).edit().putString("detail_section_order", order.joinToString(",")).apply()
+    }
+
+    fun setDetailSectionHidden(context: Context, section: String, hidden: Boolean) {
+        val updated = if (hidden) detailHiddenSections.value + section else detailHiddenSections.value - section
+        detailHiddenSections.value = updated
+        prefs(context).edit().putStringSet("detail_hidden_sections", updated).apply()
     }
 
     private fun prefs(context: Context) =
