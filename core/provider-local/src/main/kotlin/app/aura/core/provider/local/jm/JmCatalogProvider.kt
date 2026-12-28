@@ -9,6 +9,7 @@ import app.aura.core.domain.ComicSummary
 import app.aura.core.domain.ContentSource
 import app.aura.core.domain.HomeSection
 import app.aura.core.domain.PagedResult
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -21,6 +22,7 @@ import kotlinx.serialization.json.longOrNull
 class JmCatalogProvider(
     private val apiClient: JmApiClient = JmApiClient(),
 ) {
+    private val scrambleIds = ConcurrentHashMap<String, Long>()
     suspend fun home(): List<HomeSection> {
         val root = getElement("/promote", listOf("page" to "0"))
         val sectionElements = when (root) {
@@ -212,7 +214,7 @@ class JmCatalogProvider(
             throw JmUpstreamException("本章图片暂时取不到（上游可能临时故障）")
         }
 
-        val scrambleId = root.long("scramble_id") ?: DEFAULT_SCRAMBLE_ID
+        val scrambleId = root.long("scramble_id") ?: fetchScrambleId(id)
         val imageDomain = root.string("data_original_domain").ifBlank { DEFAULT_IMAGE_DOMAIN }
         val comicId = root.string("series_id")
             .takeIf { it.isNotBlank() && it != "0" }
@@ -231,6 +233,28 @@ class JmCatalogProvider(
             title = root.string("name"),
             pages = pages,
         )
+    }
+
+    /** Newer mobile chapter responses no longer carry scramble_id; JM now exposes it in this HTML template. */
+    private suspend fun fetchScrambleId(photoId: String): Long {
+        scrambleIds[photoId]?.let { return it }
+        val resolved = runCatching {
+            val html = apiClient.getRaw(
+                "/chapter_view_template",
+                listOf(
+                    "id" to photoId,
+                    "mode" to "vertical",
+                    "page" to "0",
+                    "app_img_shunt" to "1",
+                    "express" to "off",
+                    "v" to (System.currentTimeMillis() / 1000L).toString(),
+                ),
+                secret = JmCrypto.APP_CONTENT_SECRET,
+            ).decodeToString()
+            SCRAMBLE_ID_PATTERN.find(html)?.groupValues?.get(1)?.toLongOrNull()
+        }.getOrNull() ?: DEFAULT_SCRAMBLE_ID
+        scrambleIds[photoId] = resolved
+        return resolved
     }
 
     private suspend fun getJson(
@@ -379,6 +403,7 @@ class JmCatalogProvider(
 
     companion object {
         private const val DEFAULT_SCRAMBLE_ID = 220_980L
-        private const val DEFAULT_IMAGE_DOMAIN = "cdn-msp.jmapiproxy1.cc"
+        private const val DEFAULT_IMAGE_DOMAIN = "cdn-msp.jmdanjonproxy.vip"
+        private val SCRAMBLE_ID_PATTERN = Regex("var\\s+scramble_id\\s*=\\s*(\\d+)\\s*;")
     }
 }

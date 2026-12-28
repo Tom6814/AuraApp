@@ -123,9 +123,9 @@ private class JmDescrambleFetcher(
                 ?: error("图片格式无法解码")
             ReaderImageMetrics.record(data.url, decoded.width, decoded.height)
             val rearranged = if (data.needsDescramble()) {
-                val imageName = data.url.substringAfterLast('/').substringBeforeLast('.')
+                val imageName = JmDescramble.fileStem(data.url)
                 val episodeId = data.photoId?.toLongOrNull() ?: 0L
-                val slices = segmentationNum(episodeId, data.scrambleId ?: 0L, imageName)
+                val slices = JmDescramble.segmentationNum(episodeId, data.scrambleId ?: 0L, imageName)
                 if (slices > 1) {
                     val rearrangedBitmap = descrambleBitmap(decoded, slices)
                     if (rearrangedBitmap !== decoded) {
@@ -160,6 +160,7 @@ private class JmDescrambleFetcher(
             if (data.removeWatermark) "wm1" else "wm0",
             if (data.localPath != null) "local:${java.io.File(data.localPath).lastModified()}" else "net",
             "w${targetWidth() / 256}",
+            "jmdec2",
         ).joinToString("|")
         val digest = MessageDigest.getInstance("SHA-256").digest(raw.toByteArray(Charsets.UTF_8))
         return digest.joinToString("") { byte -> "%02x".format(byte) }.take(32)
@@ -208,7 +209,7 @@ private class JmDescrambleFetcher(
     private fun AuraImageRequest.needsDescramble(): Boolean {
         return photoId != null &&
             (scrambleId ?: 0L) > 0L &&
-            !url.substringAfterLast('/').endsWith(".gif", ignoreCase = true)
+            !JmDescramble.isGif(url)
     }
 
     private fun targetWidth(): Int {
@@ -258,49 +259,26 @@ private fun descrambleBitmap(source: Bitmap, slices: Int): Bitmap {
     val output = Bitmap.createBitmap(width, height, source.config ?: Bitmap.Config.ARGB_8888)
     val canvas = Canvas(output)
     val remainder = height % slices
-    val sliceHeight = height / slices
-    var outputY = 0
-    for (index in slices - 1 downTo 0) {
-        val startY = sliceHeight * index
-        var endY = sliceHeight * (index + 1)
-        if (index == slices - 1) {
-            endY += remainder
+    for (index in 0 until slices) {
+        var segmentHeight = height / slices
+        val sourceY = height - segmentHeight * (index + 1) - remainder
+        var outputY = segmentHeight * index
+        if (index == 0) {
+            segmentHeight += remainder
+        } else {
+            outputY += remainder
         }
-        val segmentHeight = endY - startY
         if (segmentHeight <= 0) {
             continue
         }
         canvas.drawBitmap(
             source,
-            Rect(0, startY, width, endY),
+            Rect(0, sourceY, width, sourceY + segmentHeight),
             Rect(0, outputY, width, outputY + segmentHeight),
             null,
         )
-        outputY += segmentHeight
     }
-    source.recycle()
     return output
-}
-
-private fun segmentationNum(episodeId: Long, scrambleId: Long, imageName: String): Int {
-    if (episodeId < scrambleId) {
-        return 0
-    }
-    if (episodeId < 268_850) {
-        return 10
-    }
-    val digest = md5Hex("$episodeId$imageName")
-    val keyCode = digest[31].code
-    return if (episodeId > 421_926) {
-        (keyCode % 8) * 2 + 2
-    } else {
-        (keyCode % 10) * 2 + 2
-    }
-}
-
-private fun md5Hex(value: String): String {
-    val digest = MessageDigest.getInstance("MD5").digest(value.toByteArray(Charsets.UTF_8))
-    return digest.joinToString("") { byte -> "%02x".format(byte) }
 }
 
 const val JM_USER_AGENT =

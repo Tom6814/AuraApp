@@ -4,6 +4,7 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -46,6 +47,14 @@ class JmApiClient(
         cookies: Map<String, String> = emptyMap(),
     ): ByteArray = request("POST", path, emptyList(), form, cookies)
 
+    /** Some mobile endpoints return HTML rather than the usual encrypted JSON envelope. */
+    suspend fun getRaw(
+        path: String,
+        query: List<Pair<String, String>> = emptyList(),
+        cookies: Map<String, String> = emptyMap(),
+        secret: String = JmCrypto.APP_SECRET,
+    ): ByteArray = requestRaw("GET", path, query, emptyList(), cookies, secret)
+
     suspend fun signIn(username: String, password: String): JmLoginSession {
         val response = postWithMetadata(
             "/login",
@@ -86,6 +95,25 @@ class JmApiClient(
         throw lastError
     }
 
+    private suspend fun requestRaw(
+        method: String,
+        path: String,
+        query: List<Pair<String, String>>,
+        form: List<Pair<String, String>>,
+        cookies: Map<String, String>,
+        secret: String,
+    ): ByteArray = withContext(Dispatchers.IO) {
+        var lastError: Exception = JmUpstreamException("all JM API domains failed")
+        for (baseUrl in apiBaseUrls) {
+            try {
+                return@withContext executeRaw(baseUrl, method, path, query, form, cookies, secret).body
+            } catch (error: Exception) {
+                lastError = JmUpstreamException("${baseUrl.host}: ${error.message}", error)
+            }
+        }
+        throw lastError
+    }
+
     private suspend fun requestWithMetadata(
         method: String,
         path: String,
@@ -115,14 +143,46 @@ class JmApiClient(
         cookies: Map<String, String>,
     ): JmResponse {
         val epochSeconds = nowEpochSeconds()
+        val raw = executeRaw(baseUrl, method, path, query, form, cookies, JmCrypto.APP_SECRET, epochSeconds)
+        val envelope = Json.parseToJsonElement(raw.body.decodeToString()).jsonObject
+        val code = envelope["code"]?.jsonPrimitive?.intOrNull ?: 0
+        if (code != 200) {
+            val message = envelope["errorMsg"]?.jsonPrimitive?.content ?: "JM upstream error"
+            throw JmBusinessException(message)
+        }
+        val data = envelope["data"] ?: JsonNull
+        val bytes = if (data is JsonPrimitive && data.isString) {
+            JmCrypto.decryptData(data.content, epochSeconds)
+        } else {
+            data.toString().toByteArray(Charsets.UTF_8)
+        }
+        if (path == "/chapter") {
+            val chapter = runCatching { Json.parseToJsonElement(bytes.decodeToString()).jsonObject }.getOrNull()
+            val images = chapter?.get("images") as? JsonArray
+            if (chapter?.get("name") != null && (images == null || images.isEmpty())) {
+                throw JmUpstreamException("incomplete chapter response")
+            }
+        }
+        return JmResponse(bytes, raw.cookies)
+    }
+
+    private fun executeRaw(
+        baseUrl: HttpUrl,
+        method: String,
+        path: String,
+        query: List<Pair<String, String>>,
+        form: List<Pair<String, String>>,
+        cookies: Map<String, String>,
+        secret: String,
+        epochSeconds: Long = nowEpochSeconds(),
+    ): JmResponse {
         val urlBuilder = baseUrl.newBuilder().encodedPath(path)
         query.forEach { (name, value) -> urlBuilder.addQueryParameter(name, value) }
 
         val requestBuilder = Request.Builder()
             .url(urlBuilder.build())
-            .header("token", JmCrypto.token(epochSeconds))
+            .header("token", JmCrypto.token(epochSeconds, secret))
             .header("tokenparam", JmCrypto.tokenParam(epochSeconds))
-            .header("Accept", "application/json")
             .header("User-Agent", USER_AGENT)
 
         if (cookies.isNotEmpty()) {
@@ -148,25 +208,13 @@ class JmApiClient(
                 throw JmUpstreamException("HTTP ${response.code}")
             }
             val body = response.body?.bytes() ?: throw JmUpstreamException("empty response")
-            val envelope = Json.parseToJsonElement(body.decodeToString()).jsonObject
-            val code = envelope["code"]?.jsonPrimitive?.intOrNull ?: 0
-            if (code != 200) {
-                val message = envelope["errorMsg"]?.jsonPrimitive?.content ?: "JM upstream error"
-                throw JmBusinessException(message)
-            }
             val responseCookies = response.headers.values("Set-Cookie").mapNotNull { header ->
                 val first = header.substringBefore(';')
                 val name = first.substringBefore('=', "")
                 val value = first.substringAfter('=', "")
                 if (name.isBlank()) null else name to value
             }.toMap()
-            val data = envelope["data"] ?: JsonNull
-            val bytes = if (data is JsonPrimitive && data.isString) {
-                JmCrypto.decryptData(data.content, epochSeconds)
-            } else {
-                data.toString().toByteArray(Charsets.UTF_8)
-            }
-            return JmResponse(bytes, responseCookies)
+            return JmResponse(body, responseCookies)
         }
     }
 
@@ -174,10 +222,11 @@ class JmApiClient(
         const val USER_AGENT = "Mozilla/5.0 (Linux; Android 9; V1938CT Build/PQ3A.190705.11211812; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/91.0.4472.114 Safari/537.36"
 
         val productionDomains = listOf(
-            "www.cdnhjk.net",
-            "www.cdngwc.cc",
+            "www.cdnutc.club",
+            "www.cdnutc.cc",
             "www.cdngwc.net",
             "www.cdngwc.club",
+            "www.cdnutc.me",
         )
 
         fun defaultApiBaseUrls(): List<HttpUrl> = productionDomains.map { domain ->

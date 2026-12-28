@@ -207,9 +207,61 @@ class JmCatalogProviderTest {
         assertEquals("AVS=session", request.getHeader("Cookie"))
     }
 
-    private fun testClient(): JmApiClient {
+    @Test
+    fun chapterFetchesScrambleIdFromTemplateWhenMissing() = runBlocking {
+        server.enqueueJsonData(
+            """
+            {
+              "id": "456",
+              "series_id": "123",
+              "name": "第一话",
+              "data_original_domain": "img.example.com",
+              "images": ["00001.webp"]
+            }
+            """.trimIndent(),
+            FIXED_EPOCH,
+        )
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "text/html")
+                .setBody("""<script>var scramble_id = 421926;</script>"""),
+        )
+        val provider = JmCatalogProvider(testClient())
+
+        val chapter = provider.chapter("456")
+
+        assertEquals(421_926L, chapter.pages[0].scrambleId)
+        server.takeRequest()
+        val scrambleRequest = server.takeRequest()
+        assertTrue(scrambleRequest.path.orEmpty().startsWith("/chapter_view_template?"))
+        assertTrue(scrambleRequest.path.orEmpty().contains("id=456"))
+        assertTrue(scrambleRequest.path.orEmpty().contains("mode=vertical"))
+        assertEquals(JmCrypto.token(FIXED_EPOCH, JmCrypto.APP_CONTENT_SECRET), scrambleRequest.getHeader("token"))
+        assertEquals("$FIXED_EPOCH,2.1.15", scrambleRequest.getHeader("tokenparam"))
+    }
+
+    @Test
+    fun incompleteChapterRetriesNextDomain() = runBlocking {
+        server.enqueueJsonData(
+            """{"id":"456","series_id":"123","name":"第一话","images":[]}""",
+            FIXED_EPOCH,
+        )
+        server.enqueueJsonData(
+            """{"id":"456","series_id":"123","name":"第一话","scramble_id":"220980","images":["00001.webp"]}""",
+            FIXED_EPOCH,
+        )
+        val provider = JmCatalogProvider(testClient(listOf(server.url("/"), server.url("/"))))
+
+        val chapter = provider.chapter("456")
+
+        assertEquals(1, chapter.pages.size)
+        assertEquals(2, server.requestCount)
+    }
+
+    private fun testClient(apiBaseUrls: List<okhttp3.HttpUrl> = listOf(server.url("/"))): JmApiClient {
         return JmApiClient(
-            apiBaseUrls = listOf(server.url("/")),
+            apiBaseUrls = apiBaseUrls,
             nowEpochSeconds = { FIXED_EPOCH },
         )
     }

@@ -81,7 +81,7 @@ class LocalProviderFactory(
         }
 
         override suspend fun chapter(source: ContentSource, id: String): ChapterDetail {
-            val key = "chapter:${source.id}:$id"
+            val key = "chapter:v2:${source.id}:$id"
             cacheGet(key, CHAPTER_CACHE_TTL_MILLIS)?.let(::decodeChapterDetail)?.let { return it }
             val result = sources[source].chapter(id)
             cachePut(key, encodeChapterDetail(result))
