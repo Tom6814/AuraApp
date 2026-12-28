@@ -1,5 +1,7 @@
 # 10. JM 水印清理与插件化图像处理
 
+> 本文是早期方案记录。界面、插件、助手和图片处理的现状以 [architecture.md](architecture.md) 为准；Rust 核心已移除。
+
 > 参考项目：[Tom6814/jm-watermark-remover](https://github.com/Tom6814/jm-watermark-remover)。本文把它适配到 AuraApp 的移动端、Rust 核心和插件体系。
 
 ## 1. 已确认的项目事实

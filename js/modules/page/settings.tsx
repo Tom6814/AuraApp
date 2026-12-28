@@ -12,7 +12,7 @@ function Appearance() {
   const {data: theme, reload} = useAction<{seed: string; mode: 'system' | 'light' | 'dark'}>('theme.get', {}, 'theme.changed');
   const {data: wallpaper} = useAction<string | null>('theme.systemColor');
   const [custom, setCustom] = useState('');
-  const set = (change: object) => aura.call('theme.set', change).then(reload);
+  const set = (change: Record<string, unknown>) => aura.call('theme.set', change).then(reload);
   const options = wallpaper ? [...seeds, ['跟随壁纸', 'system']] : seeds;
   return (
     <Section title="外观">

@@ -21,20 +21,15 @@ object WatermarkCleaner {
         if (source.width < template.width || source.height < template.height) {
             return source
         }
-        val output = if (source.isMutable) {
-            source
-        } else {
-            source.copy(source.config ?: Bitmap.Config.ARGB_8888, true)
-        } ?: return source
-
         val roiWidth = template.width
         val roiHeight = template.height
         val roi = IntArray(roiWidth * roiHeight)
-        output.getPixels(roi, 0, roiWidth, 0, output.height - roiHeight, roiWidth, roiHeight)
+        source.getPixels(roi, 0, roiWidth, 0, source.height - roiHeight, roiWidth, roiHeight)
         val detectionScore = watermarkCorrelation(roi, template)
         if (detectionScore < DETECTION_THRESHOLD) {
             return source
         }
+        val output = if (source.isMutable) source else source.copy(source.config ?: Bitmap.Config.ARGB_8888, true) ?: return source
         for (index in roi.indices) {
             val alpha = template.alpha[index].coerceIn(0f, 1f)
             if (alpha <= 0f) {
@@ -56,28 +51,14 @@ object WatermarkCleaner {
     private fun watermarkCorrelation(roi: IntArray, template: WatermarkTemplate): Double {
         val width = template.width
         val height = template.height
-        val gray = FloatArray(width * height)
-        for (index in roi.indices) {
+        // The median is taken on r + g + b so that it stays exact in integers.
+        val sums = IntArray(width * height) { index ->
             val pixel = roi[index]
-            gray[index] = (((pixel shr 16) and 0xff) + ((pixel shr 8) and 0xff) + (pixel and 0xff)) / 3f
+            ((pixel shr 16) and 0xff) + ((pixel shr 8) and 0xff) + (pixel and 0xff)
         }
-        val background = FloatArray(width * height)
-        val window = FloatArray(15 * 15)
-        for (y in 0 until height) {
-            for (x in 0 until width) {
-                var count = 0
-                for (dy in -7..7) {
-                    val yy = (y + dy).coerceIn(0, height - 1)
-                    for (dx in -7..7) {
-                        val xx = (x + dx).coerceIn(0, width - 1)
-                        window[count] = gray[yy * width + xx]
-                        count++
-                    }
-                }
-                window.sort(0, count)
-                background[y * width + x] = window[count / 2]
-            }
-        }
+        val medians = slidingMedian(sums, width, height, maxValue = 3 * 255)
+        val gray = FloatArray(sums.size) { sums[it] / 3f }
+        val background = FloatArray(sums.size) { medians[it] / 3f }
 
         var count = 0
         var sumR = 0.0

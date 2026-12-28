@@ -15,7 +15,7 @@ export default function Plugins() {
   const pick = async () => {
     const file = await aura.call<{text: string} | null>('files.pick');
     if (!file) return;
-    setCandidate({text: file.text, ...(await aura.call('plugins.inspect', {text: file.text}))});
+    setCandidate({text: file.text, ...(await aura.call<Omit<Candidate, 'text'>>('plugins.inspect', {text: file.text}))});
   };
 
   return (

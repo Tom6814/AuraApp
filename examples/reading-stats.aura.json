@@ -1,0 +1,10 @@
+{
+  "format": "aura.plugin/v2",
+  "id": "reading-stats",
+  "name": "阅读统计",
+  "version": "1.0.0",
+  "description": "记录读完的话数，并加一个统计页",
+  "author": "Aura",
+  "permissions": [],
+  "main": "import {Card, Screen, Text, useAction} from '@aura/sdk';\n\nexport function activate(aura) {\n  aura.on('history.changed', async entry => {\n    if (entry.progress < 1) return;\n    const finished = await aura.storage.get('finished', {});\n    const key = `${entry.source}:${entry.chapterId}`;\n    if (finished[key]) return;\n    await aura.storage.set('finished', {...finished, [key]: Date.now()});\n  });\n\n  aura.action(\n    {name: 'reading-stats.count', description: '读完的话数，today 为今天', effect: 'read', params: {}},\n    async () => {\n      const times = Object.values(await aura.storage.get('finished', {}));\n      const today = new Date().setHours(0, 0, 0, 0);\n      return {total: times.length, today: times.filter(time => time >= today).length};\n    },\n  );\n\n  aura.module(\n    'page/reading-stats',\n    () => {\n      const {data} = useAction('reading-stats.count', {}, 'nav.changed');\n      return (\n        <Screen title=\"阅读统计\" back={aura.back}>\n          <Card style={{margin: 16, gap: 4}}>\n            <Text variant=\"headline\">{data?.total ?? 0} 话</Text>\n            <Text color=\"onSurfaceVariant\">今天读完 {data?.today ?? 0} 话</Text>\n          </Card>\n        </Screen>\n      );\n    },\n    {title: '阅读统计', icon: 'insights'},\n  );\n}\n"
+}

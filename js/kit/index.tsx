@@ -387,8 +387,8 @@ export function Grid<T>({
       contentContainerStyle={{paddingBottom: 24 + bottom}}
       columnWrapperStyle={count > 1 ? {paddingHorizontal: 10} : undefined}
       renderItem={({item}) => <View style={{width: (width - 20) / count, padding: 6}}>{render(item)}</View>}
-      ListHeaderComponent={header}
-      ListFooterComponent={footer}
+      ListHeaderComponent={header ?? undefined}
+      ListFooterComponent={footer ?? undefined}
       onEndReached={onEnd}
       onEndReachedThreshold={0.8}
       initialNumToRender={12}

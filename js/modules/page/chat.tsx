@@ -92,7 +92,7 @@ export default function Chat() {
               <Icon name="more-horiz" color="primary" />
               <Text variant="caption" color="onSurfaceVariant" accessibilityLiveRegion="polite">{data.activity}</Text>
             </View>
-          ) : null
+          ) : undefined
         }
         ListEmptyComponent={
           !data ? <Loading /> : (

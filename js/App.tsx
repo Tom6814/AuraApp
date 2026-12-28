@@ -35,7 +35,7 @@ export default function App() {
   const centered = error || !ready || !current;
   return (
     <SafeAreaProvider>
-      <StatusBar translucent backgroundColor="transparent" barStyle={dark ? 'light-content' : 'dark-content'} />
+      <StatusBar barStyle={dark ? 'light-content' : 'dark-content'} />
       <View style={{flex: 1, backgroundColor: colors.surface, justifyContent: centered ? 'center' : undefined}}>
         {content}
         {ready ? <TrialStage /> : null}
