@@ -1,7 +1,7 @@
 {
   "extends": "@react-native/typescript-config",
   "compilerOptions": {
-    "types": ["jest", "react-native"],
+    "types": ["jest", "node", "react-native"],
     "resolveJsonModule": true,
     "paths": {"@aura/sdk": ["./js/sdk/index.ts"]}
   },

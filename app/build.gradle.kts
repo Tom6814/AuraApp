@@ -27,8 +27,16 @@ android {
         versionName = "0.16.0-alpha.1"
     }
 
+    signingConfigs {
+        // A public key shared by all test builds, so that they install over each other from any machine.
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+        }
+    }
+
     buildTypes {
         release {
+            signingConfig = signingConfigs.getByName("debug")
             isMinifyEnabled = false
         }
     }

@@ -10,7 +10,7 @@ import {native} from './helpers';
 
 const plugin = (main: string, extra = {}) => parseManifest({format: PLUGIN_FORMAT, id: 'demo', name: '示例', main, ...extra});
 const example = (name: string) => parseManifest(readFileSync(join(__dirname, '../../examples', `${name}.aura.json`), 'utf8'));
-const settle = () => new Promise(resolvePromise => setTimeout(resolvePromise, 0));
+const settle = () => new Promise<void>(done => setTimeout(done, 0));
 
 beforeAll(async () => {
   connectSdk(owner => createSdk(createAura({owner})), slotComponent);
