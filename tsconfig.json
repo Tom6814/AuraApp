@@ -1,5 +1,10 @@
 {
   "extends": "@react-native/typescript-config",
+  "compilerOptions": {
+    "types": ["jest", "react-native"],
+    "resolveJsonModule": true,
+    "paths": {"@aura/sdk": ["./js/sdk/index.ts"]}
+  },
   "include": ["js/**/*.ts", "js/**/*.tsx"],
   "exclude": ["**/node_modules"]
 }
