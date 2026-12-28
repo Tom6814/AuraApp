@@ -1,5 +1,5 @@
 const files = new Map<string, string>();
-const specs = [
+const mockSpecs = [
   ['storage.read', 'read'], ['storage.write', 'sensitive'], ['storage.keys', 'read'], ['theme.systemColor', 'read'],
   ['catalog.comic', 'read'], ['history.list', 'read'], ['downloads.list', 'read'], ['downloads.add', 'write'],
   ['accounts.state', 'read'], ['comments.post', 'sensitive'], ['sources.register', 'sensitive'], ['sources.unregister', 'sensitive'],
@@ -33,7 +33,7 @@ native.reset();
 jest.mock('../specs/NativeAuraHost', () => ({
   __esModule: true,
   default: {
-    describe: () => JSON.stringify(specs),
+    describe: () => JSON.stringify(mockSpecs),
     invoke: async (name: string, text: string) => {
       const host = (globalThis as any).__native;
       const args = JSON.parse(text);

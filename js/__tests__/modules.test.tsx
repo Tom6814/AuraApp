@@ -59,7 +59,7 @@ test('a crashing version is replaced by the original and stays off after a resta
 
 test('a version that cannot be compiled is never saved', async () => {
   await expect(commit(CARD, 'export default function (', '', 'ai')).rejects.toThrow();
-  await expect(commit(CARD, `import fs from 'fs'; export default () => null`, '', 'ai')).rejects.toThrow('不能导入 fs');
+  await expect(commit(CARD, `import fs from 'fs'; export default () => fs`, '', 'ai')).rejects.toThrow('不能导入 fs');
   expect(describeModule(CARD).versions).toHaveLength(0);
 });
 

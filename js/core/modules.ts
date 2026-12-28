@@ -53,7 +53,7 @@ const fromPlugins = createStore<Record<string, PluginModule[]>>({});
 const previews = createStore<Record<string, ComponentType<any>>>({});
 /** Implementations that crashed since launch, by resolved key. */
 const failed = createStore<Record<string, true>>({});
-const compiled = new Map<string, ComponentType<any>>();
+const compiled = new WeakMap<ModuleVersion, ComponentType<any>>();
 
 /** Bumped by every change above; what `Slot` listens to. */
 export const moduleRevision = createStore(0);
@@ -85,11 +85,10 @@ export function build(id: string, source: string, sdk: object = makeSdk(`module:
 }
 
 function versionComponent(id: string, version: ModuleVersion): ComponentType<any> {
-  const key = `${id}@${version.id}`;
-  let component = compiled.get(key);
+  let component = compiled.get(version);
   if (!component) {
     component = build(id, version.source);
-    compiled.set(key, component);
+    compiled.set(version, component);
   }
   return component;
 }
