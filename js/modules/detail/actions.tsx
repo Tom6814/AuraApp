@@ -13,7 +13,7 @@ export default function Actions({comic, detail, onChanged}: {comic: Comic; detai
     <View style={{flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 16, paddingTop: 20}}>
       <Button
         icon="menu-book"
-        title={last ? `继续看${last.chapterTitle ? ` ${last.chapterTitle}` : ''}` : '开始阅读'}
+        title={last ? `继续看${last.chapterTitle ? ` ${last.chapterTitle}` : ''} · 第 ${last.pageIndex + 1} 页` : '开始阅读'}
         disabled={!last && !first}
         style={{flex: 1}}
         onPress={() =>
