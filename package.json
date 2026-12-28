@@ -1,0 +1,49 @@
+{
+  "name": "aura-app",
+  "version": "0.16.0",
+  "private": true,
+  "scripts": {
+    "generate": "node scripts/generate-modules.js",
+    "start": "react-native start",
+    "typecheck": "npm run generate && tsc --noEmit",
+    "test": "jest"
+  },
+  "dependencies": {
+    "@material/material-color-utilities": "^0.3.0",
+    "entities": "4.5.0",
+    "react": "19.3.0",
+    "react-native": "0.89.1",
+    "react-native-safe-area-context": "^5.5.2",
+    "sucrase": "^3.35.0"
+  },
+  "devDependencies": {
+    "@babel/core": "^7.25.2",
+    "@babel/preset-env": "^7.25.3",
+    "@babel/runtime": "^7.25.0",
+    "@react-native-community/cli": "21.1.2",
+    "@react-native-community/cli-platform-android": "21.1.2",
+    "@react-native/babel-preset": "0.89.1",
+    "@react-native/community-cli-plugin": "0.89.1",
+    "@react-native/jest-preset": "0.89.1",
+    "@react-native/metro-config": "0.89.1",
+    "@react-native/typescript-config": "0.89.1",
+    "@types/jest": "^29.5.13",
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.2.0",
+    "@types/react-test-renderer": "^19.3.1",
+    "jest": "^29.6.3",
+    "react-test-renderer": "19.3.0",
+    "typescript": "^6.0.3"
+  },
+  "engines": {
+    "node": ">= 22.13.0"
+  },
+  "codegenConfig": {
+    "name": "AuraSpec",
+    "type": "all",
+    "jsSrcsDir": "js/specs",
+    "android": {
+      "javaPackageName": "app.aura.specs"
+    }
+  }
+}

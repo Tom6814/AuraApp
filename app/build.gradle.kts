@@ -2,22 +2,41 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
+    id("com.facebook.react")
+}
+
+react {
+    root = rootDir
+    reactNativeDir = rootDir.resolve("node_modules/react-native")
+    codegenDir = rootDir.resolve("node_modules/@react-native/codegen")
+    entryFile = rootDir.resolve("index.js")
+    autolinkLibrariesWithApp()
 }
 
 android {
     namespace = "app.aura"
-    compileSdk = 35
+    compileSdk = 37
+    buildToolsVersion = "37.0.0"
+    ndkVersion = "28.2.13676358"
 
     defaultConfig {
         applicationId = "app.aura"
-        minSdk = 26
+        minSdk = 24
         targetSdk = 35
-        versionCode = 23
-        versionName = "0.15.1-alpha.1"
+        versionCode = 24
+        versionName = "0.16.0-alpha.1"
+    }
+
+    signingConfigs {
+        // A public key shared by all test builds, so that they install over each other from any machine.
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+        }
     }
 
     buildTypes {
         release {
+            signingConfig = signingConfigs.getByName("debug")
             isMinifyEnabled = false
         }
     }
@@ -39,20 +58,16 @@ android {
 }
 
 dependencies {
-    implementation("com.dylibso.chicory:runtime:1.3.0")
-    implementation("androidx.webkit:webkit:1.12.1")
+    implementation("com.facebook.react:react-android")
+    implementation("com.facebook.react:hermes-android")
     implementation(project(":core:domain"))
     implementation(project(":core:provider-aura"))
     implementation(project(":core:provider-local"))
-    implementation(project(":core:plugin-api"))
-    implementation(project(":core:kernel"))
-    implementation("org.mozilla:rhino:1.7.15")
     implementation("wang.harlon.quickjs:wrapper-android:3.2.0")
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
-    implementation(libs.androidx.lifecycle.runtime.compose)
-    implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation("androidx.work:work-runtime-ktx:2.10.0")
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.tooling.preview)
@@ -67,4 +82,5 @@ dependencies {
 
 dependencies {
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }

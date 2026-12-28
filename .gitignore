@@ -27,3 +27,7 @@ rust/**/target/
 # OS
 .DS_Store
 Thumbs.db
+
+# JavaScript
+node_modules/
+js/generated/
