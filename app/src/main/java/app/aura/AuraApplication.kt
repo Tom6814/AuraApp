@@ -10,6 +10,7 @@ import com.facebook.react.ReactApplication
 import com.facebook.react.ReactHost
 import com.facebook.react.ReactNativeApplicationEntryPoint.loadReactNative
 import com.facebook.react.defaults.DefaultReactHost.getDefaultReactHost
+import com.facebook.react.views.view.setEdgeToEdgeFeatureFlagOn
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -30,6 +31,7 @@ class AuraApplication : Application(), ReactApplication {
     override fun onCreate() {
         super.onCreate()
         recordCrashes()
+        setEdgeToEdgeFeatureFlagOn()
         loadReactNative(this)
         CoroutineScope(Dispatchers.IO).launch {
             core.syncHistoryLater()

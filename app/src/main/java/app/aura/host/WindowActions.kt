@@ -2,6 +2,7 @@ package app.aura.host
 
 import android.app.Activity
 import android.content.Intent
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.view.WindowManager
@@ -50,6 +51,9 @@ class WindowActions(private val context: ReactApplicationContext) {
                 if (args.has("lightBars")) {
                     controller.isAppearanceLightStatusBars = args.getBoolean("lightBars")
                     controller.isAppearanceLightNavigationBars = args.getBoolean("lightBars")
+                    // Android 7 cannot draw dark navigation icons, so it keeps the scrim React Native puts behind them.
+                    @Suppress("DEPRECATION")
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) activity.window.navigationBarColor = Color.TRANSPARENT
                 }
                 if (args.has("volumeKeys")) (activity as? MainActivity)?.captureVolumeKeys = args.getBoolean("volumeKeys")
             }

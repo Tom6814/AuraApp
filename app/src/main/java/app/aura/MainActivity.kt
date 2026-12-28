@@ -1,8 +1,8 @@
 package app.aura
 
+import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
-import androidx.core.view.WindowCompat
 import app.aura.data.json
 import com.facebook.react.ReactActivity
 import com.facebook.react.defaults.DefaultReactActivityDelegate
@@ -16,7 +16,7 @@ class MainActivity : ReactActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(null)
-        WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) window.isNavigationBarContrastEnforced = false
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {

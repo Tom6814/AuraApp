@@ -1,18 +1,15 @@
+import {decodeHTML} from 'entities';
+
 /** Width divided by height of a comic cover. */
 export const coverRatio = 0.72;
 
-const entities: Record<string, string> = {amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' '};
-
 /** Turns the HTML fragments upstreams return into readable text. */
 export function plainText(raw: string): string {
-  return raw
+  const text = raw
     .replace(/<\s*(br|\/p|\/div)\s*\/?>/gi, '\n')
-    .replace(/<[^>]*>/g, '')
-    .replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (match, name: string) => {
-      if (name[0] !== '#') return entities[name.toLowerCase()] ?? match;
-      const code = name[1].toLowerCase() === 'x' ? parseInt(name.slice(2), 16) : parseInt(name.slice(1), 10);
-      return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : match;
-    })
+    .replace(/<[^>]*>/g, '');
+  return decodeHTML(text)
+    .replace(/\u00a0/g, ' ')
     .replace(/\r/g, '')
     .replace(/[ \t]+\n/g, '\n')
     .replace(/\n{3,}/g, '\n\n')

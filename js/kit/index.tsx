@@ -411,17 +411,19 @@ export function Sheet({visible, title, onClose, children}: {visible: boolean; ti
   }, [visible, slide]);
   return (
     <Modal transparent statusBarTranslucent navigationBarTranslucent visible={visible} animationType="fade" onRequestClose={onClose}>
-      <Pressable accessibilityLabel="关闭" onPress={onClose} style={{position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, backgroundColor: '#00000066'}} />
-      <Animated.View
-        style={{
-          marginTop: 'auto', maxHeight: height * 0.8, paddingTop: 12, paddingBottom: bottom + 12, backgroundColor: colors.surfaceContainerLow,
-          borderTopLeftRadius: radius.large + 8, borderTopRightRadius: radius.large + 8,
-          transform: [{translateY: slide.interpolate({inputRange: [0, 1], outputRange: [0, 320]})}],
-        }}>
-        <View style={{alignSelf: 'center', width: 32, height: 4, borderRadius: 2, backgroundColor: colors.outlineVariant}} />
-        {title ? <Text variant="title" style={{paddingHorizontal: 20, paddingTop: 16, paddingBottom: 8}}>{title}</Text> : null}
-        {children}
-      </Animated.View>
+      <KeyboardAvoidingView behavior="padding" style={{flex: 1}}>
+        <Pressable accessibilityLabel="关闭" onPress={onClose} style={{position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, backgroundColor: '#00000066'}} />
+        <Animated.View
+          style={{
+            marginTop: 'auto', maxHeight: height * 0.8, paddingTop: 12, paddingBottom: bottom + 12, backgroundColor: colors.surfaceContainerLow,
+            borderTopLeftRadius: radius.large + 8, borderTopRightRadius: radius.large + 8,
+            transform: [{translateY: slide.interpolate({inputRange: [0, 1], outputRange: [0, 320]})}],
+          }}>
+          <View style={{alignSelf: 'center', width: 32, height: 4, borderRadius: 2, backgroundColor: colors.outlineVariant}} />
+          {title ? <Text variant="title" style={{paddingHorizontal: 20, paddingTop: 16, paddingBottom: 8}}>{title}</Text> : null}
+          {children}
+        </Animated.View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }

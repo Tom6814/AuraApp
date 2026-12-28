@@ -1,8 +1,9 @@
 import {useEffect, useState} from 'react';
 import {StatusBar, View} from 'react-native';
 import {SafeAreaProvider} from 'react-native-safe-area-context';
+import {call} from './core/actions';
 import {boot, session} from './core/boot';
-import {messageOf} from './core/journal';
+import {messageOf, record} from './core/journal';
 import {useStore} from './core/store';
 import {useTheme} from './core/theme';
 import {TrialStage} from './core/trial';
@@ -23,6 +24,10 @@ export default function App() {
     started ??= boot();
     started.then(() => setReady(true), reason => setError(messageOf(reason)));
   }, []);
+
+  useEffect(() => {
+    call('window.configure', {lightBars: !dark}).catch(error => record('window', error));
+  }, [dark]);
 
   let content;
   if (error) content = <Notice icon="error-outline" title="Aura 没能启动" text={error} />;

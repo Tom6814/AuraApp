@@ -1,7 +1,7 @@
 /** 助手对话 */
 import {useEffect, useState} from 'react';
 import {FlatList, View} from 'react-native';
-import {aura, Button, type ChatMessage, Chip, Confirm, Icon, IconButton, Loading, Mascot, Screen, Text, TextField, useAction, useTheme} from '@aura/sdk';
+import {aura, Button, type ChatMessage, Chip, Confirm, Icon, IconButton, Loading, Mascot, Screen, Text, TextField, useAction, useSafeAreaInsets, useTheme} from '@aura/sdk';
 
 const examples = ['把章节列表改成三列', '换成深蓝色，圆角小一点', '我上次看到哪了？'];
 
@@ -55,6 +55,8 @@ function Message({message}: {message: ChatMessage}) {
 
 export default function Chat() {
   const {colors} = useTheme();
+  const {bottom} = useSafeAreaInsets();
+  const docked = useAction<{pages: string[]}>('dock.get').data?.pages.includes('chat') ?? true;
   const {data} = useAction<{messages: ChatMessage[]; activity: string | null}>('chat.state', {}, 'chat.changed');
   const {data: settings} = useAction<{configured: boolean}>('ai.settings', {}, 'nav.changed');
   const [text, setText] = useState('');
@@ -112,7 +114,7 @@ export default function Chat() {
           <Button kind="tonal" title="去设置" onPress={() => aura.open('settings')} />
         </View>
       ) : (
-        <View style={{flexDirection: 'row', alignItems: 'flex-end', gap: 4, paddingLeft: 16, paddingRight: 8, paddingVertical: 8, borderTopWidth: 1, borderTopColor: colors.outlineVariant}}>
+        <View style={{flexDirection: 'row', alignItems: 'flex-end', gap: 4, paddingLeft: 16, paddingRight: 8, paddingTop: 8, paddingBottom: docked ? 8 : 8 + bottom, borderTopWidth: 1, borderTopColor: colors.outlineVariant}}>
           <View style={{flex: 1}}>
             <TextField multiline placeholder="说点什么" value={text} onChangeText={setText} style={{maxHeight: 120}} />
           </View>
