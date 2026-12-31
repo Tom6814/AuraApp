@@ -8,6 +8,7 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -264,6 +265,24 @@ class JmCatalogProviderTest {
     }
 
 
+
+
+    @Test
+    fun loginCookiesDoNotBecomeAmbientSessionCookies() = runBlocking {
+        server.enqueueJsonData(
+            """{"s":"avs-token","username":"测试用户"}""",
+            FIXED_EPOCH,
+            setCookie = "ipm5=login-cookie; Path=/; HttpOnly",
+        )
+        server.enqueueJsonData("""{"ok":true}""", FIXED_EPOCH)
+        val client = testClient()
+
+        client.signIn("user", "pass")
+        client.get("/search", listOf("search_query" to "测试"))
+
+        server.takeRequest()
+        assertNull(server.takeRequest().getHeader("Cookie"))
+    }
 
     @Test
     fun settingCookiesAreSentOnLaterChapterRequests() = runBlocking {

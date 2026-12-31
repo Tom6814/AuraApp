@@ -202,7 +202,9 @@ class JmApiClient(
     ): JmResponse {
         val epochSeconds = nowEpochSeconds()
         val raw = executeRaw(baseUrl, method, path, query, form, cookies, JmCrypto.APP_SECRET, epochSeconds)
-        sessionCookies.putAll(raw.cookies)
+        if (path == "/setting") {
+            sessionCookies.putAll(raw.cookies)
+        }
         val envelope = Json.parseToJsonElement(raw.body.decodeToString()).jsonObject
         val code = envelope["code"]?.jsonPrimitive?.intOrNull ?: 0
         if (code != 200) {
