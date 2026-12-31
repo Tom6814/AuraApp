@@ -10,6 +10,8 @@ import app.aura.core.domain.ContentSource
 import app.aura.core.domain.HomeSection
 import app.aura.core.domain.PagedResult
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -23,6 +25,9 @@ class JmCatalogProvider(
     private val apiClient: JmApiClient = JmApiClient(),
 ) {
     private val scrambleIds = ConcurrentHashMap<String, Long>()
+    private val settingsMutex = Mutex()
+    private var settingsLoaded = false
+
     suspend fun home(): List<HomeSection> {
         val root = getElement("/promote", listOf("page" to "0"))
         val sectionElements = when (root) {
@@ -196,6 +201,7 @@ class JmCatalogProvider(
     }
 
     suspend fun chapter(id: String): ChapterDetail {
+        ensureSettings()
         val root = getJson(
             "/chapter",
             listOf(
@@ -215,7 +221,7 @@ class JmCatalogProvider(
         }
 
         val scrambleId = root.long("scramble_id") ?: fetchScrambleId(id)
-        val imageDomain = root.string("data_original_domain").ifBlank { DEFAULT_IMAGE_DOMAIN }
+        val imageDomain = JmImageHosts.first()
         val comicId = root.string("series_id")
             .takeIf { it.isNotBlank() && it != "0" }
             ?: root.string("id").ifBlank { id }
@@ -233,6 +239,19 @@ class JmCatalogProvider(
             title = root.string("name"),
             pages = pages,
         )
+    }
+
+    private suspend fun ensureSettings() {
+        if (settingsLoaded) return
+        settingsMutex.withLock {
+            if (settingsLoaded) return
+            val loaded = runCatching {
+                val root = getJson("/setting", emptyList())
+                JmCrypto.updateAppVersion(root.string("jm3_version"))
+                JmImageHosts.prefer(root.string("img_host"))
+            }.isSuccess
+            settingsLoaded = loaded
+        }
     }
 
     /** Newer mobile chapter responses no longer carry scramble_id; JM now exposes it in this HTML template. */
@@ -403,7 +422,6 @@ class JmCatalogProvider(
 
     companion object {
         private const val DEFAULT_SCRAMBLE_ID = 220_980L
-        private const val DEFAULT_IMAGE_DOMAIN = "cdn-msp.jmdanjonproxy.vip"
         private val SCRAMBLE_ID_PATTERN = Regex("var\\s+scramble_id\\s*=\\s*(\\d+)\\s*;")
     }
 }

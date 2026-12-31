@@ -1,7 +1,10 @@
 package app.aura.core.provider.local.jm
 
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -31,10 +34,14 @@ data class JmLoginSession(
 )
 
 class JmApiClient(
-    private val apiBaseUrls: List<HttpUrl> = defaultApiBaseUrls(),
+    apiBaseUrls: List<HttpUrl>? = null,
     private val httpClient: OkHttpClient = defaultHttpClient(),
     private val nowEpochSeconds: () -> Long = { System.currentTimeMillis() / 1000L },
 ) {
+    private val configuredApiBaseUrls = apiBaseUrls
+    private val apiDomainFailureCounts = ConcurrentHashMap<String, Int>()
+    private val sessionCookies = ConcurrentHashMap<String, String>()
+
     suspend fun get(
         path: String,
         query: List<Pair<String, String>> = emptyList(),
@@ -81,18 +88,23 @@ class JmApiClient(
         query: List<Pair<String, String>>,
         form: List<Pair<String, String>>,
         cookies: Map<String, String>,
-    ): ByteArray = withContext(Dispatchers.IO) {
-        var lastError: Exception = JmUpstreamException("all JM API domains failed")
-        for (baseUrl in apiBaseUrls) {
-            try {
-                return@withContext execute(baseUrl, method, path, query, form, cookies).body
-            } catch (error: JmBusinessException) {
-                throw error
-            } catch (error: Exception) {
-                lastError = JmUpstreamException("${baseUrl.host}: ${error.message}", error)
+    ): ByteArray {
+        ensureLatestApiDomains()
+        return withContext(Dispatchers.IO) {
+            var lastError: Exception = JmUpstreamException("all JM API domains failed")
+            for (baseUrl in currentApiBaseUrls()) {
+                try {
+                    apiDomainFailureCounts.remove(baseUrl.host)
+                    return@withContext execute(baseUrl, method, path, query, form, cookies).body
+                } catch (error: JmBusinessException) {
+                    throw error
+                } catch (error: Exception) {
+                    apiDomainFailureCounts.merge(baseUrl.host, 1, Int::plus)
+                    lastError = JmUpstreamException("${baseUrl.host}: ${error.message}", error)
+                }
             }
+            throw lastError
         }
-        throw lastError
     }
 
     private suspend fun requestRaw(
@@ -102,16 +114,21 @@ class JmApiClient(
         form: List<Pair<String, String>>,
         cookies: Map<String, String>,
         secret: String,
-    ): ByteArray = withContext(Dispatchers.IO) {
-        var lastError: Exception = JmUpstreamException("all JM API domains failed")
-        for (baseUrl in apiBaseUrls) {
-            try {
-                return@withContext executeRaw(baseUrl, method, path, query, form, cookies, secret).body
-            } catch (error: Exception) {
-                lastError = JmUpstreamException("${baseUrl.host}: ${error.message}", error)
+    ): ByteArray {
+        ensureLatestApiDomains()
+        return withContext(Dispatchers.IO) {
+            var lastError: Exception = JmUpstreamException("all JM API domains failed")
+            for (baseUrl in currentApiBaseUrls()) {
+                try {
+                    apiDomainFailureCounts.remove(baseUrl.host)
+                    return@withContext executeRaw(baseUrl, method, path, query, form, cookies, secret).body
+                } catch (error: Exception) {
+                    apiDomainFailureCounts.merge(baseUrl.host, 1, Int::plus)
+                    lastError = JmUpstreamException("${baseUrl.host}: ${error.message}", error)
+                }
             }
+            throw lastError
         }
-        throw lastError
     }
 
     private suspend fun requestWithMetadata(
@@ -120,19 +137,60 @@ class JmApiClient(
         query: List<Pair<String, String>>,
         form: List<Pair<String, String>>,
         cookies: Map<String, String>,
-    ): JmResponse = withContext(Dispatchers.IO) {
-        var lastError: Exception = JmUpstreamException("all JM API domains failed")
-        for (baseUrl in apiBaseUrls) {
-            try {
-                return@withContext execute(baseUrl, method, path, query, form, cookies)
-            } catch (error: JmBusinessException) {
-                throw error
-            } catch (error: Exception) {
-                lastError = JmUpstreamException("${baseUrl.host}: ${error.message}", error)
+    ): JmResponse {
+        ensureLatestApiDomains()
+        return withContext(Dispatchers.IO) {
+            var lastError: Exception = JmUpstreamException("all JM API domains failed")
+            for (baseUrl in currentApiBaseUrls()) {
+                try {
+                    apiDomainFailureCounts.remove(baseUrl.host)
+                    return@withContext execute(baseUrl, method, path, query, form, cookies)
+                } catch (error: JmBusinessException) {
+                    throw error
+                } catch (error: Exception) {
+                    apiDomainFailureCounts.merge(baseUrl.host, 1, Int::plus)
+                    lastError = JmUpstreamException("${baseUrl.host}: ${error.message}", error)
+                }
             }
+            throw lastError
         }
-        throw lastError
     }
+
+    private fun currentApiBaseUrls(): List<HttpUrl> =
+        (configuredApiBaseUrls ?: defaultApiBaseUrls()).sortedBy { apiDomainFailureCounts[it.host] ?: 0 }
+
+    private suspend fun ensureLatestApiDomains() {
+        if (configuredApiBaseUrls != null || apiDomainsLoaded) return
+        apiDomainMutex.withLock {
+            if (apiDomainsLoaded) return
+            for (endpoint in API_DOMAIN_SERVER_URLS) {
+                val domains = withContext(Dispatchers.IO) { fetchDomainServer(endpoint) }
+                if (!domains.isNullOrEmpty()) {
+                    updateProductionDomains(domains)
+                    break
+                }
+            }
+            apiDomainsLoaded = true
+        }
+    }
+
+    private fun fetchDomainServer(endpoint: String): List<String>? = runCatching {
+        httpClient.newCall(Request.Builder().url(endpoint).get().build()).execute().use { response ->
+            if (!response.isSuccessful) return@runCatching null
+            var text = response.body?.string().orEmpty()
+            while (text.isNotEmpty() && text.first().code > 127) {
+                text = text.substring(1)
+            }
+            val decrypted = JmCrypto.decryptDomainServerData(text).decodeToString()
+            val root = Json.parseToJsonElement(decrypted).jsonObject
+            val server = root["Server"] as? JsonArray ?: return@runCatching null
+            server.mapNotNull { element -> (element as? JsonPrimitive)?.content }
+                .map { it.trim().lowercase() }
+                .filter { it.isNotBlank() }
+                .distinct()
+                .ifEmpty { null }
+        }
+    }.getOrNull()
 
     private fun execute(
         baseUrl: HttpUrl,
@@ -144,6 +202,7 @@ class JmApiClient(
     ): JmResponse {
         val epochSeconds = nowEpochSeconds()
         val raw = executeRaw(baseUrl, method, path, query, form, cookies, JmCrypto.APP_SECRET, epochSeconds)
+        sessionCookies.putAll(raw.cookies)
         val envelope = Json.parseToJsonElement(raw.body.decodeToString()).jsonObject
         val code = envelope["code"]?.jsonPrimitive?.intOrNull ?: 0
         if (code != 200) {
@@ -185,10 +244,11 @@ class JmApiClient(
             .header("tokenparam", JmCrypto.tokenParam(epochSeconds))
             .header("User-Agent", USER_AGENT)
 
-        if (cookies.isNotEmpty()) {
+        val requestCookies = sessionCookies + cookies
+        if (requestCookies.isNotEmpty()) {
             requestBuilder.header(
                 "Cookie",
-                cookies.entries.joinToString("; ") { (name, value) -> "$name=$value" },
+                requestCookies.entries.joinToString("; ") { (name, value) -> "$name=$value" },
             )
         }
 
@@ -221,13 +281,36 @@ class JmApiClient(
     companion object {
         const val USER_AGENT = "Mozilla/5.0 (Linux; Android 9; V1938CT Build/PQ3A.190705.11211812; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/91.0.4472.114 Safari/537.36"
 
-        val productionDomains = listOf(
-            "www.cdnutc.club",
+        private val defaultProductionDomains = listOf(
+            "www.cdnbtd.net",
             "www.cdnutc.cc",
             "www.cdngwc.net",
             "www.cdngwc.club",
-            "www.cdnutc.me",
         )
+
+        @Volatile
+        private var updatedProductionDomains: List<String>? = null
+
+        val productionDomains: List<String>
+            get() = updatedProductionDomains ?: defaultProductionDomains
+
+        private val API_DOMAIN_SERVER_URLS = listOf(
+            "https://rup4a04-c01.tos-ap-southeast-1.bytepluses.com/newsvr-2025.txt",
+            "https://rup4a04-c02.tos-cn-hongkong.bytepluses.com/newsvr-2025.txt",
+            "https://rup4a04-c03.tos-cn-beijing.bytepluses.com.cn/newsvr-2025.txt",
+        )
+
+        private val apiDomainMutex = Mutex()
+
+        @Volatile
+        private var apiDomainsLoaded = false
+
+        fun updateProductionDomains(domains: List<String>) {
+            val cleaned = domains.map { it.trim().lowercase() }.filter { it.isNotBlank() }.distinct()
+            if (cleaned.isNotEmpty()) {
+                updatedProductionDomains = cleaned
+            }
+        }
 
         fun defaultApiBaseUrls(): List<HttpUrl> = productionDomains.map { domain ->
             HttpUrl.Builder().scheme("https").host(domain).build()

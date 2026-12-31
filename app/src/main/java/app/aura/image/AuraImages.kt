@@ -14,6 +14,8 @@ import coil.fetch.DrawableResult
 import coil.fetch.Fetcher
 import coil.request.Options
 import androidx.compose.runtime.mutableStateMapOf
+import app.aura.core.provider.local.jm.JmApiClient
+import app.aura.core.provider.local.jm.JmImageHosts
 import java.security.MessageDigest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -44,16 +46,49 @@ private val downloadClient by lazy { OkHttpClient() }
 
 /** Saves the original bytes. Server and network trouble throws IOException and is worth retrying; a refusal is not. */
 suspend fun downloadImage(url: String, target: java.io.File) = kotlinx.coroutines.runInterruptible(Dispatchers.IO) {
-    val request = Request.Builder().url(url).header("User-Agent", JM_USER_AGENT).build()
-    downloadClient.newCall(request).execute().use { response ->
-        if (response.code >= 500 || response.code == 429) throw java.io.IOException("图片服务器繁忙：HTTP ${response.code}")
-        check(response.isSuccessful) { "图片请求失败：HTTP ${response.code}" }
-        val bytes = response.body?.bytes() ?: throw java.io.IOException("图片响应为空")
-        target.parentFile?.mkdirs()
-        val temp = java.io.File(target.parentFile, "${target.name}.tmp")
-        temp.writeBytes(bytes)
-        check(temp.renameTo(target)) { "无法保存图片" }
+    val bytes = fetchImageBytes(downloadClient, url)
+    target.parentFile?.mkdirs()
+    val temp = java.io.File(target.parentFile, "${target.name}.tmp")
+    temp.writeBytes(bytes)
+    check(temp.renameTo(target)) { "无法保存图片" }
+}
+
+private fun fetchImageBytes(client: OkHttpClient, url: String): ByteArray {
+    val candidates = JmImageHosts.candidateUrls(url)
+    var lastError: Exception = java.io.IOException("图片请求失败")
+    var retriableError: java.io.IOException? = null
+    for (candidate in candidates) {
+        try {
+            val requestBuilder = Request.Builder()
+                .url(candidate)
+                .header("User-Agent", JM_USER_AGENT)
+            if (candidates.size > 1) {
+                requestBuilder
+                    .header("Accept", "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8")
+                    .header("X-Requested-With", "com.JMComic3.app")
+                    .header("Referer", "https://${JmApiClient.productionDomains.first()}")
+                    .header("Accept-Language", "zh-CN,zh;q=0.9,en-US;q=0.8,en;q=0.7")
+            }
+            client.newCall(requestBuilder.build()).execute().use { response ->
+                if (response.isSuccessful) {
+                    JmImageHosts.recordSuccess(candidate)
+                    return response.body?.bytes() ?: throw java.io.IOException("图片响应为空")
+                }
+                if (response.code >= 500 || response.code == 429) {
+                    throw java.io.IOException("图片服务器繁忙：HTTP ${response.code}")
+                }
+                throw IllegalStateException("图片请求失败：HTTP ${response.code}")
+            }
+        } catch (error: java.io.IOException) {
+            JmImageHosts.recordFailure(candidate)
+            retriableError = error
+            lastError = error
+        } catch (error: Exception) {
+            JmImageHosts.recordFailure(candidate)
+            lastError = error
+        }
     }
+    throw retriableError ?: lastError
 }
 
 private fun createLoader(context: Context): ImageLoader {
@@ -108,40 +143,37 @@ private class JmDescrambleFetcher(
             val bytes = if (localFile != null && localFile.exists() && localFile.length() > 0) {
                 localFile.readBytes()
             } else {
-                val request = Request.Builder()
-                    .url(data.url)
-                    .header("User-Agent", JM_USER_AGENT)
-                    .build()
-                client.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) {
-                        error("图片请求失败：HTTP ${response.code}")
-                    }
-                    response.body?.bytes() ?: error("图片响应为空")
-                }
+                fetchImageBytes(client, data.url)
             }
-            val decoded = decodeReaderBitmap(bytes, targetWidth())
+            val imageName = JmDescramble.fileStem(data.url)
+            val episodeId = data.photoId?.let(::parseJmId) ?: 0L
+            val slices = if (data.needsDescramble()) {
+                JmDescramble.segmentationNum(episodeId, data.effectiveScrambleId(), imageName)
+            } else {
+                0
+            }
+            val plan = bitmapPlan(bytes, targetWidth()) ?: error("图片格式无法解码")
+            val decoded = decodeReaderBitmap(bytes, if (slices > 1) 1 else plan.sampleSize)
                 ?: error("图片格式无法解码")
-            ReaderImageMetrics.record(data.url, decoded.width, decoded.height)
-            val rearranged = if (data.needsDescramble()) {
-                val imageName = JmDescramble.fileStem(data.url)
-                val episodeId = data.photoId?.toLongOrNull() ?: 0L
-                val slices = JmDescramble.segmentationNum(episodeId, data.scrambleId ?: 0L, imageName)
-                if (slices > 1) {
-                    val rearrangedBitmap = descrambleBitmap(decoded, slices)
-                    if (rearrangedBitmap !== decoded) {
-                        decoded.recycle()
-                    }
-                    rearrangedBitmap
-                } else {
-                    decoded
-                }
+            val rearranged = if (slices > 1) {
+                val rearrangedBitmap = descrambleBitmap(decoded, slices)
+                decoded.recycle()
+                rearrangedBitmap
             } else {
                 decoded
             }
-            output = if (data.removeWatermark && data.photoId != null) {
-                runCatching { WatermarkCleaner.removeBottomLeftWatermark(context, rearranged) }.getOrDefault(rearranged)
+            val sized = if (slices > 1 && plan.sampleSize > 1) {
+                val scaledBitmap = Bitmap.createScaledBitmap(rearranged, plan.sampledWidth, plan.sampledHeight, true)
+                rearranged.recycle()
+                scaledBitmap
             } else {
                 rearranged
+            }
+            ReaderImageMetrics.record(data.url, sized.width, sized.height)
+            output = if (data.removeWatermark && data.photoId != null) {
+                runCatching { WatermarkCleaner.removeBottomLeftWatermark(context, sized) }.getOrDefault(sized)
+            } else {
+                sized
             }
             runCatching { writeProcessedCache(context, cacheKey, output) }
         }
@@ -160,7 +192,7 @@ private class JmDescrambleFetcher(
             if (data.removeWatermark) "wm1" else "wm0",
             if (data.localPath != null) "local:${java.io.File(data.localPath).lastModified()}" else "net",
             "w${targetWidth() / 256}",
-            "jmdec2",
+            "jmdec3",
         ).joinToString("|")
         val digest = MessageDigest.getInstance("SHA-256").digest(raw.toByteArray(Charsets.UTF_8))
         return digest.joinToString("") { byte -> "%02x".format(byte) }.take(32)
@@ -208,9 +240,12 @@ private class JmDescrambleFetcher(
 
     private fun AuraImageRequest.needsDescramble(): Boolean {
         return photoId != null &&
-            (scrambleId ?: 0L) > 0L &&
+            effectiveScrambleId() > 0L &&
             !JmDescramble.isGif(url)
     }
+
+    private fun AuraImageRequest.effectiveScrambleId(): Long =
+        scrambleId?.takeIf { it > 0L } ?: JmDescramble.DEFAULT_SCRAMBLE_ID
 
     private fun targetWidth(): Int {
         val screenWidth = context.resources.displayMetrics.widthPixels.coerceAtLeast(1)
@@ -222,7 +257,13 @@ private class JmDescrambleFetcher(
         }
     }
 
-    private fun decodeReaderBitmap(bytes: ByteArray, targetWidth: Int): Bitmap? {
+    private data class BitmapPlan(
+        val sampleSize: Int,
+        val sampledWidth: Int,
+        val sampledHeight: Int,
+    )
+
+    private fun bitmapPlan(bytes: ByteArray, targetWidth: Int): BitmapPlan? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
@@ -232,6 +273,14 @@ private class JmDescrambleFetcher(
         while (bounds.outWidth / (sampleSize * 2) >= targetWidth) {
             sampleSize *= 2
         }
+        return BitmapPlan(
+            sampleSize = sampleSize,
+            sampledWidth = (bounds.outWidth / sampleSize).coerceAtLeast(1),
+            sampledHeight = (bounds.outHeight / sampleSize).coerceAtLeast(1),
+        )
+    }
+
+    private fun decodeReaderBitmap(bytes: ByteArray, sampleSize: Int): Bitmap? {
         val decodeOptions = BitmapFactory.Options().apply {
             inSampleSize = sampleSize
             inPreferredConfig = Bitmap.Config.RGB_565
@@ -251,6 +300,11 @@ private class JmDescrambleFetcher(
             return JmDescrambleFetcher(data, options.context, client, requestedWidth)
         }
     }
+}
+
+private fun parseJmId(value: String): Long {
+    value.toLongOrNull()?.let { return it }
+    return Regex("(\\d+)$").find(value)?.value?.toLongOrNull() ?: 0L
 }
 
 private fun descrambleBitmap(source: Bitmap, slices: Int): Bitmap {

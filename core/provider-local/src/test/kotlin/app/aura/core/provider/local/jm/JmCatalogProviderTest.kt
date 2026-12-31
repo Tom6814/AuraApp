@@ -76,6 +76,7 @@ class JmCatalogProviderTest {
             """.trimIndent(),
             FIXED_EPOCH,
         )
+        server.enqueueSettings()
         server.enqueueJsonData(
             """
             {
@@ -107,7 +108,7 @@ class JmCatalogProviderTest {
         val chapter = provider.chapter("456")
         assertEquals("123", chapter.comicId)
         assertEquals(2, chapter.pages.size)
-        assertEquals("https://img.example.com/media/photos/456/00001.webp", chapter.pages[0].imageUrl)
+        assertEquals("https://cdn-msp3.jmapiproxy3.cc/media/photos/456/00001.webp", chapter.pages[0].imageUrl)
         assertEquals(220_980L, chapter.pages[0].scrambleId)
     }
 
@@ -209,6 +210,7 @@ class JmCatalogProviderTest {
 
     @Test
     fun chapterFetchesScrambleIdFromTemplateWhenMissing() = runBlocking {
+        server.enqueueSettings()
         server.enqueueJsonData(
             """
             {
@@ -233,16 +235,18 @@ class JmCatalogProviderTest {
 
         assertEquals(421_926L, chapter.pages[0].scrambleId)
         server.takeRequest()
+        server.takeRequest()
         val scrambleRequest = server.takeRequest()
         assertTrue(scrambleRequest.path.orEmpty().startsWith("/chapter_view_template?"))
         assertTrue(scrambleRequest.path.orEmpty().contains("id=456"))
         assertTrue(scrambleRequest.path.orEmpty().contains("mode=vertical"))
         assertEquals(JmCrypto.token(FIXED_EPOCH, JmCrypto.APP_CONTENT_SECRET), scrambleRequest.getHeader("token"))
-        assertEquals("$FIXED_EPOCH,2.1.15", scrambleRequest.getHeader("tokenparam"))
+        assertEquals("$FIXED_EPOCH,2.1.17", scrambleRequest.getHeader("tokenparam"))
     }
 
     @Test
     fun incompleteChapterRetriesNextDomain() = runBlocking {
+        server.enqueueSettings()
         server.enqueueJsonData(
             """{"id":"456","series_id":"123","name":"第一话","images":[]}""",
             FIXED_EPOCH,
@@ -256,13 +260,52 @@ class JmCatalogProviderTest {
         val chapter = provider.chapter("456")
 
         assertEquals(1, chapter.pages.size)
-        assertEquals(2, server.requestCount)
+        assertEquals(3, server.requestCount)
+    }
+
+
+
+    @Test
+    fun settingCookiesAreSentOnLaterChapterRequests() = runBlocking {
+        server.enqueueSettings(setCookie = "ipm5=session-cookie; Path=/; HttpOnly")
+        server.enqueueJsonData(
+            """{"id":"456","series_id":"123","name":"第一话","scramble_id":"220980","images":["00001.webp"]}""",
+            FIXED_EPOCH,
+        )
+        val provider = JmCatalogProvider(testClient())
+
+        provider.chapter("456")
+
+        server.takeRequest()
+        assertEquals("ipm5=session-cookie", server.takeRequest().getHeader("Cookie"))
+    }
+
+    @Test
+    fun imageHostsUseConfiguredMirrorsAndRememberFailures() {
+        val stale = "https://stale.example.com/media/photos/438516/00001.webp"
+        val candidates = JmImageHosts.candidateUrls(stale)
+        val first = candidates.first()
+
+        assertTrue(first != stale)
+        assertTrue(candidates.any { it.contains("cdn-msp") })
+        JmImageHosts.recordFailure(first)
+        assertTrue(JmImageHosts.candidateUrls(stale).first() != first)
+        JmImageHosts.recordSuccess(first)
+        assertEquals(first, JmImageHosts.candidateUrls(stale).first())
     }
 
     private fun testClient(apiBaseUrls: List<okhttp3.HttpUrl> = listOf(server.url("/"))): JmApiClient {
         return JmApiClient(
             apiBaseUrls = apiBaseUrls,
             nowEpochSeconds = { FIXED_EPOCH },
+        )
+    }
+
+    private fun MockWebServer.enqueueSettings(setCookie: String? = null) {
+        enqueueJsonData(
+            """{"jm3_version":"2.1.17","img_host":"https://cdn-msp3.jmapiproxy3.cc"}""",
+            FIXED_EPOCH,
+            setCookie,
         )
     }
 

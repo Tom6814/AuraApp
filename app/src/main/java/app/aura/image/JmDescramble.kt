@@ -4,6 +4,7 @@ import java.security.MessageDigest
 
 /** Pure JM image-slicing rules mirrored from JMComic-Crawler-Python. */
 object JmDescramble {
+    const val DEFAULT_SCRAMBLE_ID = 220_980L
     const val SCRAMBLE_268850 = 268_850L
     const val SCRAMBLE_421926 = 421_926L
 
