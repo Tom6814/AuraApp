@@ -1,0 +1,10 @@
+{
+  "format": "aura.plugin/v2",
+  "id": "demo-source",
+  "name": "示例数据源",
+  "version": "1.0.0",
+  "description": "演示怎样添加漫画数据源",
+  "author": "Aura",
+  "permissions": [],
+  "main": "const comics = [\n  {id: '1', title: '示例漫画一', author: 'Aura', tags: ['示例'], coverUrl: 'https://picsum.photos/seed/aura1/360/500'},\n  {id: '2', title: '示例漫画二', author: 'Aura', tags: ['示例'], coverUrl: 'https://picsum.photos/seed/aura2/360/500'},\n];\nconst find = id => {\n  const comic = comics.find(item => item.id === id);\n  if (!comic) throw new Error('没有这部漫画');\n  return comic;\n};\n\nexport async function activate(aura) {\n  await aura.source(\n    {id: 'demo-source.main', title: '示例源', features: {comics: true}},\n    {\n      home: async () => ({sections: [{id: 'all', title: '全部', comics}]}),\n      search: async ({query, page}) => ({\n        items: page === 1 ? comics.filter(comic => comic.title.includes(query)) : [], page, hasMore: false,\n      }),\n      comic: async ({id}) => ({\n        summary: find(id), description: '展示怎样写一个数据源。', isFavorite: null,\n        chapters: [1, 2, 3].map(index => ({id: `${id}-${index}`, title: `第 ${index} 话`, index})),\n      }),\n      comments: async ({page}) => ({items: [], page, hasMore: false}),\n      chapter: async ({id}) => ({\n        id, comicId: id.split('-')[0], title: `第 ${id.split('-')[1]} 话`,\n        pages: Array.from({length: 5}, (_, index) => ({index, imageUrl: `https://picsum.photos/seed/${id}-${index}/800/1130`})),\n      }),\n    },\n  );\n}\n"
+}
