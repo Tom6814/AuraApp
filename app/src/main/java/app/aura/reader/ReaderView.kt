@@ -19,6 +19,7 @@ class ReaderView(context: Context) : FrameLayout(context) {
 
     private var document by mutableStateOf<ReaderDocument?>(null)
     private var jump by mutableStateOf<ReaderJump?>(null)
+    private var surfaceColor by mutableStateOf(androidx.compose.ui.graphics.Color(0xFF151110))
 
     init {
         val imageLoader = auraImageLoader(context)
@@ -32,11 +33,16 @@ class ReaderView(context: Context) : FrameLayout(context) {
                         imageLoader = imageLoader,
                         onTap = { x, y -> onTap(x, y) },
                         onPage = { page -> onPage(page) },
+                        background = surfaceColor,
                     )
                 }
             }
         }
         addView(canvas, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+    }
+
+    fun setReaderBackground(color: Int) {
+        surfaceColor = androidx.compose.ui.graphics.Color(color)
     }
 
     fun setDocument(json: String?) {

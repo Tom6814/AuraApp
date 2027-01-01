@@ -76,6 +76,9 @@ class ReaderManager : SimpleViewManager<ReaderView>(), AuraReaderManagerInterfac
 
     override fun setDocument(view: ReaderView, value: String?) = view.setDocument(value)
     override fun setJump(view: ReaderView, value: String?) = view.setJump(value)
+    override fun setReaderBackground(view: ReaderView, value: String?) {
+        value?.let { runCatching { view.setReaderBackground(android.graphics.Color.parseColor(it)) } }
+    }
 }
 
 class CoverView(context: Context) : ImageView(context) {

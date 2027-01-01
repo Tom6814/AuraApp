@@ -100,7 +100,7 @@ export default function Reader({comic, chapterId, page: startPage = 0, chapters:
       {pages && settings ? (
         <PageView
           chapterKey={current.id} pages={pages} initialPage={current.start} mode={settings.pageMode} removeWatermark={settings.removeWatermark}
-          preloadPages={settings.preloadPages} jump={jump} onTap={tap} onPage={setPage}
+          preloadPages={settings.preloadPages} jump={jump} onTap={tap} onPage={setPage} background={readerEnv.background}
         />
       ) : error ? (
         <Notice icon="cloud-off" title="这一话暂时打不开" text={error} action="重试" onAction={reload} />

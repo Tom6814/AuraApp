@@ -6,6 +6,8 @@ export interface NativeProps extends ViewProps {
   document?: string;
   /** JSON: {page, nonce}. */
   jump?: string;
+  /** Reader surface color behind pages, e.g. "#151110". */
+  readerBackground?: string;
   onReaderTap?: CodegenTypes.DirectEventHandler<Readonly<{x: CodegenTypes.Double; y: CodegenTypes.Double}>>;
   onReaderPage?: CodegenTypes.DirectEventHandler<Readonly<{page: CodegenTypes.Int32}>>;
 }

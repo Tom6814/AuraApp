@@ -68,6 +68,7 @@ fun ReaderCanvas(
     imageLoader: ImageLoader,
     onTap: (x: Float, y: Float) -> Unit,
     onPage: (Int) -> Unit,
+    background: Color = ReaderBackground,
 ) {
     val paged = document.mode == "ltr" || document.mode == "rtl"
     val pages = document.pages
@@ -113,7 +114,7 @@ fun ReaderCanvas(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(ReaderBackground)
+            .background(background)
             .pointerInput(document.key) {
                 detectTapGestures(
                     onTap = { currentOnTap(it.x / size.width, it.y / size.height) },
