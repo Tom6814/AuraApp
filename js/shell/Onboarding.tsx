@@ -65,7 +65,10 @@ export function Login() {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   return (
-    <Frame title="登录 JM 账号" text="Aura 使用 JM 账号登录，第一次登录会自动准备好 Aura 账号。密码不会保存在这台设备上。">
+    <Frame
+      title="登录 JM 账号"
+      text="JM 就是「禁漫天堂」。Aura 用 JM 账号作为统一账号，第一次登录会自动准备好 Aura 账号；还没有 JM 账号的话，需要先在 JM 官方应用或网站注册一个。登录只发生在 Aura 服务器上，之后这台设备只保存登录令牌，不保存密码。"
+    >
       <TextField label="JM 用户名" value={username} onChangeText={setUsername} autoCapitalize="none" autoComplete="username" />
       <TextField label="密码" value={password} onChangeText={setPassword} secureTextEntry autoComplete="password" />
       <Button

@@ -38,6 +38,7 @@ export default function Home() {
           <Text color="onSurfaceVariant">漫画、小说、作者或标签</Text>
         </Pressable>
       </View>
+      <Slot id="home/update" />
       <Slot id="home/continue" />
       <Choices style={{marginTop: 16}} options={sources.map(item => ({value: item.id, title: item.title}))} value={current?.id ?? ''} onChange={choose} />
       {needsLogin && !account.loading ? (

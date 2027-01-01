@@ -5,7 +5,7 @@ import AuraReader from '../specs/AuraReaderNativeComponent';
 
 /** The native reading surface: decoding, zoom and paging. Everything around it is ordinary UI. */
 export function PageView({
-  chapterKey, pages, initialPage = 0, mode, removeWatermark = false, preloadPages = 3, jump, onTap, onPage, style,
+  chapterKey, pages, initialPage = 0, mode, removeWatermark = false, preloadPages = 3, jump, onTap, onPage, style, background,
 }: {
   /** Changes when another chapter is shown. */
   chapterKey: string;
@@ -16,6 +16,7 @@ export function PageView({
   preloadPages?: number;
   /** Set a new `nonce` for every jump. */
   jump?: {page: number; nonce: number};
+  background?: string;
   /** Position of the tap, from 0 to 1. */
   onTap?: (position: {x: number; y: number}) => void;
   onPage?: (page: number) => void;
@@ -28,6 +29,7 @@ export function PageView({
   return (
     <AuraReader
       document={document}
+      readerBackground={background}
       jump={jump && JSON.stringify(jump)}
       onReaderTap={event => onTap?.(event.nativeEvent)}
       onReaderPage={event => onPage?.(event.nativeEvent.page)}

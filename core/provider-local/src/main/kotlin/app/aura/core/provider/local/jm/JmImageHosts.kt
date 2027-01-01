@@ -2,7 +2,7 @@ package app.aura.core.provider.local.jm
 
 /** JM image CDN candidates, with `/setting`'s img_host moved to the front when available. */
 object JmImageHosts {
-    private val failureCounts = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    private val failures = FailureTracker()
 
     private val defaultDomains = listOf(
         "cdn-msp.jmdanjonproxy.vip",
@@ -34,11 +34,11 @@ object JmImageHosts {
     }
 
     fun recordSuccess(url: String) {
-        hostOf(url)?.let { failureCounts.remove(it) }
+        hostOf(url)?.let { failures.success(it) }
     }
 
     fun recordFailure(url: String) {
-        hostOf(url)?.let { host -> failureCounts.merge(host, 1, Int::plus) }
+        hostOf(url)?.let { host -> failures.failure(host) }
     }
 
     fun hostOf(url: String): String? = splitUrl(url)?.host
@@ -49,7 +49,7 @@ object JmImageHosts {
             return listOf(url)
         }
         return domains().distinct()
-            .sortedBy { host -> failureCounts[host] ?: 0 }
+            .sortedBy { host -> failures.penalty(host) }
             .map { host -> "https://$host${parts.path}" }
     }
 

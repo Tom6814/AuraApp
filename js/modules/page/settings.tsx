@@ -93,15 +93,11 @@ function Assistant() {
   const [endpoint, setEndpoint] = useState('');
   const [model, setModel] = useState('');
   const [apiKey, setApiKey] = useState('');
-  const [mascot, setMascot] = useState(false);
   useEffect(() => {
     if (!data) return;
     setEndpoint(data.endpoint);
     setModel(data.model);
   }, [data]);
-  useEffect(() => {
-    aura.storage.get('mascot', false).then(setMascot);
-  }, []);
   return (
     <Section title="助手">
       <View style={{paddingHorizontal: 16, gap: 14}}>
@@ -118,13 +114,6 @@ function Assistant() {
           }}
         />
       </View>
-      <ListItem
-        title="显示看板娘" subtitle="只在聊天页出现，会多用一些内存"
-        trailing={<Switch label="显示看板娘" value={mascot} onChange={value => {
-          setMascot(value);
-          return aura.storage.set('mascot', value);
-        }} />}
-      />
     </Section>
   );
 }

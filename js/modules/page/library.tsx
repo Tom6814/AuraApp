@@ -2,7 +2,7 @@
 import {useState} from 'react';
 import {Pressable, View} from 'react-native';
 import {
-  type AccountState, aura, Choices, type Comic, Confirm, Cover, formatTime, Grid, type History, Loading, Notice, Screen, Slot, type SourceInfo, Text, useAction, usePages, useTheme,
+  type AccountState, aura, Choices, type Comic, Confirm, Cover, formatTime, Grid, type History, IconButton, Loading, Notice, Screen, Slot, type SourceInfo, Text, useAction, usePages, useTheme,
 } from '@aura/sdk';
 
 function HistoryRow({item, onRemove}: {item: History; onRemove: () => void}) {
@@ -25,6 +25,10 @@ function HistoryRow({item, onRemove}: {item: History; onRemove: () => void}) {
           <View style={{height: 3, width: `${item.progress * 100}%`, backgroundColor: colors.primary}} />
         </View>
       </View>
+      <IconButton
+        icon="close" label={`删除${comic.title}的记录`}
+        onPress={onRemove}
+      />
     </Pressable>
   );
 }

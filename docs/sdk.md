@@ -60,7 +60,6 @@ export default function Actions({comic}: {comic: Comic}) {
 | `Sheet` `Confirm` | 底部弹层；`visible` `title` `onClose`，`Confirm` 还有 `text` `action` `onConfirm` |
 | `Loading` `Notice` | `Notice`：`icon` `title` `text` `action` `onAction` |
 | `PageView` | 原生漫画画布：`chapterKey` `pages` `mode` `initialPage` `jump` `onTap` `onPage` |
-| `Mascot` | 看板娘，持续占用 GPU，不要放在阅读页 |
 
 `onPress` 返回 Promise 时，按钮会自动显示进行中并提示错误。
 

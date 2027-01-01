@@ -36,6 +36,7 @@ class WindowActions(private val context: ReactApplicationContext) {
             "window.configure", "调整窗口，只改传入的项", Effect.Write,
             "immersive?" to "隐藏系统栏", "keepAwake?" to "保持亮屏",
             "volumeKeys?" to "把音量键变成 reader.volumeKey 事件", "lightBars?" to "系统栏使用深色图标",
+            "brightness?" to "屏幕亮度 0 到 1，负数恢复跟随系统",
         ) { args ->
             onActivity { activity ->
                 val controller = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
@@ -56,6 +57,11 @@ class WindowActions(private val context: ReactApplicationContext) {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) activity.window.navigationBarColor = Color.TRANSPARENT
                 }
                 if (args.has("volumeKeys")) (activity as? MainActivity)?.captureVolumeKeys = args.getBoolean("volumeKeys")
+                if (args.has("brightness")) {
+                    val attributes = activity.window.attributes
+                    attributes.screenBrightness = args.getDouble("brightness").toFloat()
+                    activity.window.attributes = attributes
+                }
             }
         }
 

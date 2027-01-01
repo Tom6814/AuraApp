@@ -2,7 +2,7 @@
 import {useEffect, useState} from 'react';
 import {Pressable, View} from 'react-native';
 import {
-  aura, Button, Chip, Choices, type Comic, Cover, Grid, Loading, Notice, type Novel, Screen, Slot, type SourceInfo, Text, TextField, useAction, usePages,
+  aura, Button, Chip, Choices, type Comic, Cover, Grid, Icon, Loading, Notice, type Novel, Screen, Slot, type SourceInfo, Text, TextField, useAction, usePages,
 } from '@aura/sdk';
 
 type Kind = 'comics' | 'novels';
@@ -69,7 +69,23 @@ export default function Search({source: initialSource, query: initialQuery = ''}
             />
           </View>
           <View style={{flexDirection: 'row', flexWrap: 'wrap', gap: 8}}>
-            {recent.map(item => <Chip key={item} title={item} onPress={() => search(item)} />)}
+            {recent.map(item => (
+              <View key={item} style={{flexDirection: 'row', alignItems: 'center', gap: 2}}>
+                <Chip title={item} onPress={() => search(item)} />
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`删除搜索记录${item}`}
+                  hitSlop={8}
+                  onPress={() => {
+                    const next = recent.filter(value => value !== item);
+                    setRecent(next);
+                    aura.storage.set('recent-searches', next);
+                  }}
+                  style={{width: 28, height: 28, alignItems: 'center', justifyContent: 'center'}}>
+                  <Icon name="close" size={16} color="onSurfaceVariant" />
+                </Pressable>
+              </View>
+            ))}
           </View>
         </View>
       ) : null}

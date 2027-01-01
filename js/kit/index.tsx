@@ -127,12 +127,15 @@ export function Button({
 }
 
 export function IconButton({
-  icon, label, color, selected, disabled, onPress,
+  icon, label, color, selected, disabled, onPress, size,
 }: {
   icon: string; label: string; color?: ColorRole; selected?: boolean; disabled?: boolean; onPress?: () => unknown;
+  /** Touch target stays at least 40 even for small icons; `size` shrinks the framed box, not below accessibility needs. */
+  size?: number;
 }) {
   const {colors} = useTheme();
   const [press, busy] = usePress(onPress);
+  const box = size ? Math.max(36, size + 18) : 48;
   return (
     <Pressable
       accessibilityRole="button"
@@ -141,8 +144,8 @@ export function IconButton({
       disabled={disabled || busy}
       onPress={press}
       android_ripple={{color: colors.outlineVariant, borderless: true, radius: 22}}
-      style={{width: 48, height: 48, alignItems: 'center', justifyContent: 'center', opacity: disabled || busy ? 0.4 : 1}}>
-      <Icon name={icon} color={color ?? (selected ? 'primary' : 'onSurfaceVariant')} />
+      style={{width: box, height: box, alignItems: 'center', justifyContent: 'center', opacity: disabled || busy ? 0.4 : 1}}>
+      <Icon name={icon} size={size} color={color ?? (selected ? 'primary' : 'onSurfaceVariant')} />
     </Pressable>
   );
 }
