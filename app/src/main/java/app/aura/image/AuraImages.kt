@@ -153,21 +153,10 @@ private class JmDescrambleFetcher(
                 0
             }
             val plan = bitmapPlan(bytes, targetWidth()) ?: error("图片格式无法解码")
-            val decoded = decodeReaderBitmap(bytes, if (slices > 1) 1 else plan.sampleSize)
-                ?: error("图片格式无法解码")
-            val rearranged = if (slices > 1) {
-                val rearrangedBitmap = descrambleBitmap(decoded, slices)
-                decoded.recycle()
-                rearrangedBitmap
+            val sized = if (slices > 1) {
+                decodeDescrambledRegions(bytes, slices, plan) ?: error("图片格式无法解码")
             } else {
-                decoded
-            }
-            val sized = if (slices > 1 && plan.sampleSize > 1) {
-                val scaledBitmap = Bitmap.createScaledBitmap(rearranged, plan.sampledWidth, plan.sampledHeight, true)
-                rearranged.recycle()
-                scaledBitmap
-            } else {
-                rearranged
+                decodeReaderBitmap(bytes, plan.sampleSize) ?: error("图片格式无法解码")
             }
             ReaderImageMetrics.record(data.url, sized.width, sized.height)
             output = if (data.removeWatermark && data.photoId != null) {
@@ -288,6 +277,51 @@ private class JmDescrambleFetcher(
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOptions)
     }
 
+    /**
+     * Decodes each scrambled strip straight into the final size, so peak memory is one strip
+     * plus the output instead of the whole full-resolution page. Strip boundaries are computed
+     * in full-resolution coordinates, then each strip is scaled into its exact target rect.
+     */
+    private fun decodeDescrambledRegions(bytes: ByteArray, slices: Int, plan: BitmapPlan): Bitmap? {
+        val decoder = android.graphics.BitmapRegionDecoder.newInstance(bytes, 0, bytes.size, false)
+            ?: return null
+        try {
+            val fullWidth = decoder.width
+            val fullHeight = decoder.height
+            if (fullWidth <= 0 || fullHeight <= 0) return null
+            val output = Bitmap.createBitmap(plan.sampledWidth, plan.sampledHeight, Bitmap.Config.RGB_565)
+            val canvas = Canvas(output)
+            val heightScale = plan.sampledHeight.toFloat() / fullHeight.toFloat()
+            val widthScale = plan.sampledWidth.toFloat() / fullWidth.toFloat()
+            val remainder = fullHeight % slices
+            for (index in 0 until slices) {
+                var segmentHeight = fullHeight / slices
+                val sourceY = fullHeight - segmentHeight * (index + 1) - remainder
+                var outputY = segmentHeight * index
+                if (index == 0) {
+                    segmentHeight += remainder
+                } else {
+                    outputY += remainder
+                }
+                if (segmentHeight <= 0) continue
+                val stripOptions = BitmapFactory.Options().apply {
+                    inSampleSize = plan.sampleSize
+                    inPreferredConfig = Bitmap.Config.RGB_565
+                }
+                val strip = decoder.decodeRegion(Rect(0, sourceY, fullWidth, sourceY + segmentHeight), stripOptions)
+                    ?: continue
+                val top = Math.round(outputY * heightScale)
+                val bottom = Math.round((outputY + segmentHeight) * heightScale)
+                val right = Math.round(fullWidth * widthScale)
+                canvas.drawBitmap(strip, null, Rect(0, top, right, bottom), null)
+                strip.recycle()
+            }
+            return output
+        } finally {
+            decoder.recycle()
+        }
+    }
+
     class Factory(
         private val client: OkHttpClient,
     ) : Fetcher.Factory<AuraImageRequest> {
@@ -307,33 +341,6 @@ private fun parseJmId(value: String): Long {
     return Regex("(\\d+)$").find(value)?.value?.toLongOrNull() ?: 0L
 }
 
-private fun descrambleBitmap(source: Bitmap, slices: Int): Bitmap {
-    val width = source.width
-    val height = source.height
-    val output = Bitmap.createBitmap(width, height, source.config ?: Bitmap.Config.ARGB_8888)
-    val canvas = Canvas(output)
-    val remainder = height % slices
-    for (index in 0 until slices) {
-        var segmentHeight = height / slices
-        val sourceY = height - segmentHeight * (index + 1) - remainder
-        var outputY = segmentHeight * index
-        if (index == 0) {
-            segmentHeight += remainder
-        } else {
-            outputY += remainder
-        }
-        if (segmentHeight <= 0) {
-            continue
-        }
-        canvas.drawBitmap(
-            source,
-            Rect(0, sourceY, width, sourceY + segmentHeight),
-            Rect(0, outputY, width, outputY + segmentHeight),
-            null,
-        )
-    }
-    return output
-}
 
 const val JM_USER_AGENT =
     "Mozilla/5.0 (Linux; Android 9; V1938CT Build/PQ3A.190705.11211812; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/91.0.4472.114 Safari/537.36"

@@ -23,8 +23,8 @@ android {
         applicationId = "app.aura"
         minSdk = 24
         targetSdk = 35
-        versionCode = 27
-        versionName = "0.16.2-alpha.2"
+        versionCode = 28
+        versionName = "0.17.0-alpha.1"
     }
 
     signingConfigs {
@@ -37,7 +37,9 @@ android {
     buildTypes {
         release {
             signingConfig = signingConfigs.getByName("debug")
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
 
@@ -55,6 +57,15 @@ android {
     buildFeatures {
         compose = true
     }
+
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a", "x86_64")
+            isUniversalApk = false
+        }
+    }
 }
 
 dependencies {
@@ -63,7 +74,6 @@ dependencies {
     implementation(project(":core:domain"))
     implementation(project(":core:provider-aura"))
     implementation(project(":core:provider-local"))
-    implementation("wang.harlon.quickjs:wrapper-android:3.2.0")
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

@@ -6,7 +6,6 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import app.aura.image.auraImageLoader
 import app.aura.image.coverImageRequest
-import app.aura.mascot.NativeMascotView
 import app.aura.reader.ReaderView
 import coil.request.Disposable
 import coil.request.ImageRequest
@@ -26,8 +25,6 @@ import com.facebook.react.uimanager.ViewManager
 import com.facebook.react.uimanager.events.Event
 import com.facebook.react.viewmanagers.AuraImageManagerDelegate
 import com.facebook.react.viewmanagers.AuraImageManagerInterface
-import com.facebook.react.viewmanagers.AuraMascotManagerDelegate
-import com.facebook.react.viewmanagers.AuraMascotManagerInterface
 import com.facebook.react.viewmanagers.AuraReaderManagerDelegate
 import com.facebook.react.viewmanagers.AuraReaderManagerInterface
 
@@ -45,7 +42,7 @@ class AuraPackage : BaseReactPackage() {
     }
 
     override fun createViewManagers(reactContext: ReactApplicationContext): List<ViewManager<*, *>> =
-        listOf(ReaderManager(), ImageManager(), MascotManager())
+        listOf(ReaderManager(), ImageManager())
 }
 
 private class ViewEvent(surface: Int, view: Int, private val name: String, private val payload: WritableMap) :
@@ -135,26 +132,4 @@ class ImageManager : SimpleViewManager<CoverView>(), AuraImageManagerInterface<C
     }
 }
 
-class MascotFrame(context: Context) : FrameLayout(context) {
-    private val mascot = NativeMascotView(context)
 
-    init {
-        addView(mascot, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-    }
-
-    fun speak(level: Float) = if (level <= 0f) mascot.stopSpeak() else mascot.speakLevel(level.coerceAtMost(1f))
-
-    override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
-        if (event.action == MotionEvent.ACTION_DOWN) mascot.poke()
-        return false
-    }
-}
-
-@ReactModule(name = "AuraMascot")
-class MascotManager : SimpleViewManager<MascotFrame>(), AuraMascotManagerInterface<MascotFrame> {
-    private val delegate = AuraMascotManagerDelegate(this)
-    override fun getDelegate() = delegate
-    override fun getName() = "AuraMascot"
-    override fun createViewInstance(context: ThemedReactContext) = MascotFrame(context)
-    override fun setSpeaking(view: MascotFrame, value: Float) = view.speak(value)
-}

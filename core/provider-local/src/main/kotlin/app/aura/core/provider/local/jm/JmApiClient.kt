@@ -39,7 +39,7 @@ class JmApiClient(
     private val nowEpochSeconds: () -> Long = { System.currentTimeMillis() / 1000L },
 ) {
     private val configuredApiBaseUrls = apiBaseUrls
-    private val apiDomainFailureCounts = ConcurrentHashMap<String, Int>()
+    private val apiDomainFailures = FailureTracker()
     private val sessionCookies = ConcurrentHashMap<String, String>()
 
     suspend fun get(
@@ -94,12 +94,12 @@ class JmApiClient(
             var lastError: Exception = JmUpstreamException("all JM API domains failed")
             for (baseUrl in currentApiBaseUrls()) {
                 try {
-                    apiDomainFailureCounts.remove(baseUrl.host)
+                    apiDomainFailures.success(baseUrl.host)
                     return@withContext execute(baseUrl, method, path, query, form, cookies).body
                 } catch (error: JmBusinessException) {
                     throw error
                 } catch (error: Exception) {
-                    apiDomainFailureCounts.merge(baseUrl.host, 1, Int::plus)
+                    apiDomainFailures.failure(baseUrl.host)
                     lastError = JmUpstreamException("${baseUrl.host}: ${error.message}", error)
                 }
             }
@@ -120,10 +120,10 @@ class JmApiClient(
             var lastError: Exception = JmUpstreamException("all JM API domains failed")
             for (baseUrl in currentApiBaseUrls()) {
                 try {
-                    apiDomainFailureCounts.remove(baseUrl.host)
+                    apiDomainFailures.success(baseUrl.host)
                     return@withContext executeRaw(baseUrl, method, path, query, form, cookies, secret).body
                 } catch (error: Exception) {
-                    apiDomainFailureCounts.merge(baseUrl.host, 1, Int::plus)
+                    apiDomainFailures.failure(baseUrl.host)
                     lastError = JmUpstreamException("${baseUrl.host}: ${error.message}", error)
                 }
             }
@@ -143,12 +143,12 @@ class JmApiClient(
             var lastError: Exception = JmUpstreamException("all JM API domains failed")
             for (baseUrl in currentApiBaseUrls()) {
                 try {
-                    apiDomainFailureCounts.remove(baseUrl.host)
+                    apiDomainFailures.success(baseUrl.host)
                     return@withContext execute(baseUrl, method, path, query, form, cookies)
                 } catch (error: JmBusinessException) {
                     throw error
                 } catch (error: Exception) {
-                    apiDomainFailureCounts.merge(baseUrl.host, 1, Int::plus)
+                    apiDomainFailures.failure(baseUrl.host)
                     lastError = JmUpstreamException("${baseUrl.host}: ${error.message}", error)
                 }
             }
@@ -157,7 +157,7 @@ class JmApiClient(
     }
 
     private fun currentApiBaseUrls(): List<HttpUrl> =
-        (configuredApiBaseUrls ?: defaultApiBaseUrls()).sortedBy { apiDomainFailureCounts[it.host] ?: 0 }
+        (configuredApiBaseUrls ?: defaultApiBaseUrls()).sortedBy { apiDomainFailures.penalty(it.host) }
 
     private suspend fun ensureLatestApiDomains() {
         if (configuredApiBaseUrls != null || apiDomainsLoaded) return

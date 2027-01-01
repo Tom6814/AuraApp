@@ -1,7 +1,7 @@
 /** 助手对话 */
-import {useEffect, useState} from 'react';
+import {useState} from 'react';
 import {FlatList, View} from 'react-native';
-import {aura, Button, type ChatMessage, Chip, Confirm, Icon, IconButton, Loading, Mascot, Screen, Text, TextField, useAction, useSafeAreaInsets, useTheme} from '@aura/sdk';
+import {aura, Button, type ChatMessage, Chip, Confirm, Icon, IconButton, Loading, Screen, Text, TextField, useAction, useSafeAreaInsets, useTheme} from '@aura/sdk';
 
 const examples = ['把章节列表改成三列', '换成深蓝色，圆角小一点', '我上次看到哪了？'];
 
@@ -61,13 +61,8 @@ export default function Chat() {
   const {data: settings} = useAction<{configured: boolean}>('ai.settings', {}, 'nav.changed');
   const [text, setText] = useState('');
   const [clearing, setClearing] = useState(false);
-  const [mascot, setMascot] = useState(false);
-  const page = useAction<{page: string}>('nav.current', {}, 'nav.changed').data?.page;
   const messages = data?.messages ?? [];
 
-  useEffect(() => {
-    aura.storage.get('mascot', false).then(setMascot);
-  }, [page]);
 
   const send = (value: string) => {
     if (!value.trim() || data?.activity) return;
@@ -80,7 +75,6 @@ export default function Chat() {
       title="助手"
       scroll={false}
       actions={messages.length ? <IconButton icon="delete-sweep" label="清空对话" onPress={() => setClearing(true)} /> : null}>
-      {mascot && page === 'chat' ? <Mascot speaking={data?.activity ? 0.4 : 0} style={{height: 180}} /> : null}
       <FlatList
         inverted={messages.length > 0}
         data={[...messages].reverse()}

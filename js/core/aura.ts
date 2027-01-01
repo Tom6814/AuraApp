@@ -1,4 +1,4 @@
-import {call, findAction, on} from './actions';
+import {call, emit, findAction, on} from './actions';
 import {record} from './journal';
 import {readJson, writeJson} from './storage';
 
@@ -7,6 +7,8 @@ export interface Aura {
   call<T = any>(name: string, args?: Record<string, unknown>): Promise<T>;
   /** Listens to an event; returns a function that stops listening. */
   on(event: string, listener: (payload: any) => void): () => void;
+  /** Sends an event to listeners in this runtime. */
+  emit(event: string, payload?: unknown): void;
   /** Opens a page, e.g. `open('detail', {comic})`. */
   open(page: string, params?: Record<string, unknown>): void;
   back(): void;
@@ -63,6 +65,7 @@ export function createAura(scope: AuraScope): Aura {
       scope.track?.(stop);
       return stop;
     },
+    emit,
     open: (page, params) => quietly('nav.open', {page, params}),
     back: () => quietly('nav.back'),
     toast: text => quietly('ui.toast', {text}),

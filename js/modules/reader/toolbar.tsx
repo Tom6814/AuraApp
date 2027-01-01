@@ -1,6 +1,6 @@
 /** 阅读器：工具栏 */
-import {useState} from 'react';
-import {FlatList, type GestureResponderEvent, View} from 'react-native';
+import {useEffect, useState} from 'react';
+import {FlatList, type GestureResponderEvent, Pressable, View} from 'react-native';
 import {
   Area, aura, Button, type Chapter, Choices, type Comic, Icon, IconButton, ListItem, type ReaderSettings, Sheet, Switch, Text, useSafeAreaInsets, useTheme,
 } from '@aura/sdk';
@@ -43,6 +43,77 @@ function Seek({page, count, reversed, onPage}: {page: number; count: number; rev
         </View>
       </View>
       <Text variant="label" style={{fontVariant: ['tabular-nums']}}>{shown + 1} / {count}</Text>
+    </View>
+  );
+}
+
+function Brightness() {
+  const {colors} = useTheme();
+  const [value, setValue] = useState<number | null>(null);
+  useEffect(() => {
+    aura.storage.get<number | null>('reader-brightness', null).then(setValue);
+  }, []);
+  const set = (next: number | null) => {
+    setValue(next);
+    aura.storage.set('reader-brightness', next);
+    aura.emit('reader.envChanged', {brightness: next});
+    aura.call('window.configure', {brightness: next ?? -1}).catch(aura.log);
+  };
+  return (
+    <View style={{paddingHorizontal: 16, paddingVertical: 8, gap: 6}}>
+      <View style={{flexDirection: 'row', alignItems: 'center', gap: 8}}>
+        <Text variant="body" style={{flex: 1}}>亮度</Text>
+        {value !== null ? <Button kind="text" title="跟随系统" onPress={() => set(null)} /> : <Text variant="caption" color="primary">跟随系统</Text>}
+      </View>
+      <View style={{flexDirection: 'row', gap: 8}}>
+        {[0.15, 0.4, 0.7, 1].map(level => (
+          <Pressable
+            key={level}
+            accessibilityRole="button"
+            accessibilityLabel={`亮度 ${Math.round(level * 100)}%`}
+            onPress={() => set(level)}
+            style={{
+              flex: 1, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center',
+              backgroundColor: value === level ? colors.primaryContainer : colors.surfaceContainerHigh,
+            }}>
+            <Icon name="brightness-medium" size={18} color={value === level ? 'onPrimaryContainer' : 'onSurfaceVariant'} />
+          </Pressable>
+        ))}
+      </View>
+    </View>
+  );
+}
+
+const backgrounds: Array<[string, string]> = [['暖黑', '#151110'], ['纯黑', '#000000'], ['深灰', '#26282c']];
+
+function ReaderBackground() {
+  const {colors} = useTheme();
+  const [value, setValue] = useState('#151110');
+  useEffect(() => {
+    aura.storage.get<string>('reader-background', '#151110').then(setValue);
+  }, []);
+  const set = (next: string) => {
+    setValue(next);
+    aura.storage.set('reader-background', next);
+    aura.emit('reader.envChanged', {background: next});
+  };
+  return (
+    <View style={{paddingHorizontal: 16, paddingVertical: 8, gap: 6}}>
+      <Text variant="body">阅读背景</Text>
+      <View style={{flexDirection: 'row', gap: 8}}>
+        {backgrounds.map(([name, color]) => (
+          <Pressable
+            key={color}
+            accessibilityRole="radio"
+            accessibilityLabel={name}
+            accessibilityState={{selected: value === color}}
+            onPress={() => set(color)}
+            style={{alignItems: 'center', gap: 4}}>
+            <View style={{width: 40, height: 40, borderRadius: 20, backgroundColor: color, borderWidth: value === color ? 3 : 1, borderColor: value === color ? colors.primary : colors.outlineVariant}} />
+            <Text variant="caption" color="onSurfaceVariant">{name}</Text>
+          </Pressable>
+        ))}
+      </View>
     </View>
   );
 }
@@ -101,6 +172,8 @@ export default function Toolbar({comic, chapter, chapters, page, count, settings
               onChange={pageMode => void configure({pageMode})}
             />
             <ListItem title="音量键翻页" trailing={<Switch label="音量键翻页" value={settings.volumeKeys} onChange={volumeKeys => configure({volumeKeys})} />} />
+            <Brightness />
+            <ReaderBackground />
             {comic.source === 'jm' ? (
               <ListItem title="清理 JM 水印" trailing={<Switch label="清理 JM 水印" value={settings.removeWatermark} onChange={removeWatermark => configure({removeWatermark})} />} />
             ) : null}

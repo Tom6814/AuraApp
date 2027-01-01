@@ -1,6 +1,7 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {call, on} from './actions';
 import type {Paged} from './types';
+import {humanError} from './text';
 
 const cache = new Map<string, unknown>();
 const CACHE_SIZE = 60;
@@ -41,7 +42,7 @@ export function useAction<T>(name: string, args: Record<string, unknown> | null 
         if (!stale) setState({key, data, error: null, done: true});
       },
       error => {
-        if (!stale) setState({key, data: cache.get(key) as T | undefined, error: error.message, done: true});
+        if (!stale) setState({key, data: cache.get(key) as T | undefined, error: humanError(error.message), done: true});
       },
     );
     return () => {
@@ -91,7 +92,7 @@ export function usePages<T extends {id: string}>(name: string, args: Record<stri
           return {items: [...previous.items, ...fresh], page, hasMore: result.hasMore && fresh.length > 0, loading: false, error: null};
         });
       } catch (error) {
-        if (session.current === id) setState(previous => ({...previous, loading: false, error: (error as Error).message}));
+        if (session.current === id) setState(previous => ({...previous, loading: false, error: humanError((error as Error).message)}));
       } finally {
         if (session.current === id) busy.current = false;
       }

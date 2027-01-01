@@ -1,8 +1,8 @@
 /** 漫画阅读器 */
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
-import {StatusBar, View} from 'react-native';
+import {Pressable, StatusBar, View} from 'react-native';
 import {
-  aura, type Chapter, type ChapterDetail, type Comic, type ComicDetail, Loading, Notice, PageView, type ReaderSettings, Slot, useAction, useEvent, useTheme,
+  aura, type Chapter, type ChapterDetail, type Comic, type ComicDetail, Icon, Loading, Notice, PageView, type ReaderSettings, Slot, Text, useAction, useEvent, useTheme,
 } from '@aura/sdk';
 
 export default function Reader({comic, chapterId, page: startPage = 0, chapters: given}: {
@@ -45,6 +45,28 @@ export default function Reader({comic, chapterId, page: startPage = 0, chapters:
   useEffect(() => {
     aura.call('window.configure', {keepAwake: true, volumeKeys: !!settings?.volumeKeys}).catch(aura.log);
   }, [settings?.volumeKeys]);
+  const [readerEnv, setReaderEnv] = useState<{brightness: number | null; background: string}>({brightness: null, background: '#151110'});
+  useEffect(() => {
+    Promise.all([
+      aura.storage.get<number | null>('reader-brightness', null),
+      aura.storage.get<string>('reader-background', '#151110'),
+    ]).then(([b, bg]) => setReaderEnv({brightness: b, background: bg}));
+    return aura.on('reader.envChanged', env => setReaderEnv(previous => ({...previous, ...env})));
+  }, []);
+  useEffect(() => {
+    aura.call('window.configure', {brightness: readerEnv.brightness ?? -1}).catch(aura.log);
+  }, [readerEnv.brightness]);
+  useEffect(() => () => {
+    aura.call('window.configure', {brightness: -1}).catch(aura.log);
+  }, []);
+  const [guide, setGuide] = useState(false);
+  useEffect(() => {
+    if (settings) aura.storage.get('reader-guide-shown', false).then(shown => setGuide(!shown));
+  }, [!!settings]);
+  const dismissGuide = () => {
+    setGuide(false);
+    aura.storage.set('reader-guide-shown', true);
+  };
   useEffect(() => () => {
     aura.call('window.configure', {immersive: false, keepAwake: false, volumeKeys: false, lightBars: !dark}).catch(aura.log);
   }, []);
@@ -73,7 +95,7 @@ export default function Reader({comic, chapterId, page: startPage = 0, chapters:
   };
 
   return (
-    <View style={{flex: 1, backgroundColor: '#151110', justifyContent: 'center'}}>
+    <View style={{flex: 1, backgroundColor: readerEnv.background, justifyContent: 'center'}}>
       <StatusBar hidden={!toolbar} barStyle="light-content" />
       {pages && settings ? (
         <PageView
@@ -90,6 +112,27 @@ export default function Reader({comic, chapterId, page: startPage = 0, chapters:
           id="reader/toolbar" comic={comic} chapter={chapter} chapters={chapters} page={page} count={count} settings={settings}
           previous={chapters[position - 1]} next={position >= 0 ? chapters[position + 1] : undefined} onPage={goTo} onChapter={openChapter}
         />
+      ) : null}
+      {guide && pages && settings?.pageMode !== 'webtoon' ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="知道了"
+          onPress={dismissGuide}
+          style={{position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, flexDirection: 'row', backgroundColor: 'rgba(0,0,0,0.55)'}}>
+          <View style={{flex: 3, alignItems: 'center', justifyContent: 'center', gap: 8}}>
+            <Icon name="chevron-left" size={40} color="surfaceContainerLowest" />
+            <Text color="surfaceContainerLowest">{settings?.pageMode === 'rtl' ? '下一页' : '上一页'}</Text>
+          </View>
+          <View style={{flex: 4, alignItems: 'center', justifyContent: 'center', gap: 8}}>
+            <Icon name="touch-app" size={36} color="surfaceContainerLowest" />
+            <Text color="surfaceContainerLowest">菜单</Text>
+            <Text variant="caption" color="surfaceContainerLowest">点任意处继续</Text>
+          </View>
+          <View style={{flex: 3, alignItems: 'center', justifyContent: 'center', gap: 8}}>
+            <Icon name="chevron-right" size={40} color="surfaceContainerLowest" />
+            <Text color="surfaceContainerLowest">{settings?.pageMode === 'rtl' ? '上一页' : '下一页'}</Text>
+          </View>
+        </Pressable>
       ) : null}
     </View>
   );
