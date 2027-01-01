@@ -83,8 +83,7 @@ export function Login() {
       text="JM 就是「禁漫天堂」。推荐用浏览器授权登录：在 Aura 网页上确认后自动回到这里，密码不经过这台设备上的应用，服务器上已绑定的哔咔、拷贝账号也会自动登录。"
     >
       <Button
-        title={waiting ? '等待浏览器授权…' : '用浏览器授权登录'}
-        disabled={waiting}
+        title={waiting ? '等待浏览器授权…（没反应就点我重试）' : '用浏览器授权登录'}
         style={{marginTop: 8}}
         onPress={async () => {
           setOauthError('');
@@ -100,7 +99,7 @@ export function Login() {
       />
       {oauthError ? <Text variant="caption" color="error">{oauthError}</Text> : null}
       {waiting ? (
-        <Text variant="caption" color="onSurfaceVariant">浏览器里登录并同意授权后会自动返回。如果没反应，点上面的按钮重来。</Text>
+        <Text variant="caption" color="onSurfaceVariant">浏览器里登录并同意授权后会自动返回。如果浏览器停在了 Aura 首页，回到这里点按钮再试一次，第二次会直接到授权页。</Text>
       ) : null}
       <Button kind="text" title={showPassword ? '收起密码登录' : '用密码登录'} onPress={() => setShowPassword(v => !v)} />
       {showPassword ? (
