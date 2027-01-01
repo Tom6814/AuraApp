@@ -190,6 +190,12 @@ class AuraProviderFactory(
             return apiClient.login(credentials, device)
         }
 
+        override suspend fun loginWithOAuthCode(code: String, verifier: String, device: DeviceInfo): AuraSession {
+            return apiClient.loginWithOAuthCode(code, verifier, device)
+        }
+
+        override suspend fun upstreamCredentials(): Map<ContentSource, Credentials> = apiClient.upstreamCredentials()
+
         override suspend fun refresh(refreshToken: String): AuraSession {
             return apiClient.refresh(refreshToken)
         }

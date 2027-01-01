@@ -150,6 +150,9 @@ private fun registerAccounts(actions: ActionRegistry, core: AuraCore) {
             core.syncHistoryLater()
         }
     }
+    actions.register("session.startOAuth", "生成浏览器授权登录链接；PKCE 状态保存在本机", Effect.Write) {
+        core.beginOAuth()
+    }
     actions.register("session.logout", "退出 Aura", Effect.Sensitive) {
         core.logout()
         core.events.emit("session.changed", json("user" to null))
