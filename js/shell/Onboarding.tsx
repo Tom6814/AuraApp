@@ -1,7 +1,7 @@
-import {type ReactNode, useState} from 'react';
-import {View} from 'react-native';
+import {type ReactNode, useEffect, useState} from 'react';
+import {Linking, View} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
-import {call} from '../core/actions';
+import {call, on} from '../core/actions';
 import {refreshSession} from '../core/boot';
 import {Button, Card, Icon, Screen, Text, TextField} from '../kit';
 
@@ -64,22 +64,62 @@ export function ModeChoice() {
 export function Login() {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [waiting, setWaiting] = useState(false);
+  const [oauthError, setOauthError] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+
+  useEffect(() => {
+    if (!waiting) return;
+    return on('session.oauth', payload => {
+      setWaiting(false);
+      if (payload?.ok) void refreshSession();
+      else setOauthError(typeof payload?.error === 'string' ? payload.error : '授权登录失败，请重试');
+    });
+  }, [waiting]);
+
   return (
     <Frame
       title="登录 JM 账号"
-      text="JM 就是「禁漫天堂」。Aura 用 JM 账号作为统一账号，第一次登录会自动准备好 Aura 账号；还没有 JM 账号的话，需要先在 JM 官方应用或网站注册一个。登录只发生在 Aura 服务器上，之后这台设备只保存登录令牌，不保存密码。"
+      text="JM 就是「禁漫天堂」。推荐用浏览器授权登录：在 Aura 网页上确认后自动回到这里，密码不经过这台设备上的应用，服务器上已绑定的哔咔、拷贝账号也会自动登录。"
     >
-      <TextField label="JM 用户名" value={username} onChangeText={setUsername} autoCapitalize="none" autoComplete="username" />
-      <TextField label="密码" value={password} onChangeText={setPassword} secureTextEntry autoComplete="password" />
       <Button
-        title="登录"
-        disabled={!username.trim() || !password}
+        title={waiting ? '等待浏览器授权…（没反应就点我重试）' : '用浏览器授权登录'}
         style={{marginTop: 8}}
         onPress={async () => {
-          await call('session.login', {username: username.trim(), password});
-          await refreshSession();
+          setOauthError('');
+          setWaiting(true);
+          try {
+            const url = await call<string>('session.startOAuth');
+            await Linking.openURL(url);
+          } catch (error) {
+            setWaiting(false);
+            setOauthError(error instanceof Error ? error.message : '无法打开浏览器');
+          }
         }}
       />
+      {oauthError ? <Text variant="caption" color="error">{oauthError}</Text> : null}
+      {waiting ? (
+        <Text variant="caption" color="onSurfaceVariant">浏览器里登录并同意授权后会自动返回。如果浏览器停在了 Aura 首页，回到这里点按钮再试一次，第二次会直接到授权页。</Text>
+      ) : null}
+      <Button kind="text" title={showPassword ? '收起密码登录' : '用密码登录'} onPress={() => setShowPassword(v => !v)} />
+      {showPassword ? (
+        <>
+          <Text variant="caption" color="onSurfaceVariant">
+            密码只在登录时发送给 Aura 服务器，这台设备之后只保存登录令牌。
+          </Text>
+          <TextField label="JM 用户名" value={username} onChangeText={setUsername} autoCapitalize="none" autoComplete="username" />
+          <TextField label="密码" value={password} onChangeText={setPassword} secureTextEntry autoComplete="password" />
+          <Button
+            title="登录"
+            kind="tonal"
+            disabled={!username.trim() || !password}
+            onPress={async () => {
+              await call('session.login', {username: username.trim(), password});
+              await refreshSession();
+            }}
+          />
+        </>
+      ) : null}
       <Button kind="text" title="先不登录，用本地模式" onPress={() => chooseMode('local')} />
     </Frame>
   );

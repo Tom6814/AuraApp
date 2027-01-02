@@ -119,6 +119,8 @@ interface AuraControlPlane {
 
     suspend fun manifest(): ClientManifest
     suspend fun login(credentials: Credentials, device: DeviceInfo): AuraSession
+    suspend fun loginWithOAuthCode(code: String, verifier: String, device: DeviceInfo): AuraSession
+    suspend fun upstreamCredentials(): Map<ContentSource, Credentials>
     suspend fun refresh(refreshToken: String): AuraSession
     suspend fun logout()
     suspend fun me(): AuraUser

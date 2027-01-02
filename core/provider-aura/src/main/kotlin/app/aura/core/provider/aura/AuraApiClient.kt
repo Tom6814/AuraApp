@@ -88,6 +88,53 @@ class AuraApiClient(
         return session
     }
 
+    /**
+     * Exchanges an OAuth authorization code for a full client session. Unlike the enveloped
+     * `/api/client` endpoints, the token endpoint speaks plain OAuth JSON, so it needs
+     * its own form-encoded request. Errors from the endpoint use `error`/`error_description`.
+     */
+    suspend fun loginWithOAuthCode(code: String, verifier: String, device: DeviceInfo): AuraSession = withContext(Dispatchers.IO) {
+        val form = okhttp3.FormBody.Builder()
+            .add("grant_type", "authorization_code")
+            .add("code", code)
+            .add("redirect_uri", OAUTH_REDIRECT_URI)
+            .add("client_id", OAUTH_CLIENT_ID)
+            .add("code_verifier", verifier)
+            .build()
+        val url = baseUrl.newBuilder().encodedPath("/api/mcp/oauth/token").build()
+        val request = Request.Builder().url(url).post(form).header("Accept", "application/json").build()
+        httpClient.newCall(request).execute().use { response ->
+            val text = response.body?.string().orEmpty()
+            val root = runCatching { Json.parseToJsonElement(text).asObject() }.getOrNull()
+                ?: throw AuraApiException("invalid_response", "Aura 授权响应不是有效的 JSON", response.code)
+            if (!response.isSuccessful || root["error"] != null) {
+                val description = root.string("error_description").ifBlank { "授权登录失败（HTTP ${response.code}）" }
+                throw AuraApiException(
+                    code = root.string("error").ifBlank { "oauth_failed" },
+                    message = description,
+                    httpStatus = response.code,
+                    unauthorized = response.code == 401,
+                )
+            }
+            val session = parseSession(root).copy(deviceId = device.deviceId)
+            saveSession(session)
+            session
+        }
+    }
+
+    /** Upstream credentials bound on the server, for automatic re-login. Requires an app-scope token. */
+    suspend fun upstreamCredentials(): Map<ContentSource, Credentials> {
+        val data = authed("/api/client/auth/credentials", "GET")
+        return listOf("jm", "bika", "copy").mapNotNull { key ->
+            val obj = data.obj(key) ?: return@mapNotNull null
+            val src = source(JsonPrimitive(key)) ?: return@mapNotNull null
+            val username = obj.string("username")
+            val password = obj.string("password")
+            if (username.isBlank() || password.isBlank()) return@mapNotNull null
+            src to Credentials(username, password)
+        }.toMap()
+    }
+
     suspend fun refresh(refreshToken: String): AuraSession {
         val body = buildJsonObject { put("refreshToken", refreshToken) }
         val data = execute("/api/client/auth/refresh", "POST", jsonBody = body, authenticated = false)
@@ -438,6 +485,8 @@ class AuraApiClient(
     private fun JsonObject?.boolean(name: String): Boolean? = (this?.get(name) as? JsonPrimitive)?.booleanOrNull
 
     companion object {
+        const val OAUTH_CLIENT_ID = "auraapp-official"
+        const val OAUTH_REDIRECT_URI = "auraapp://oauth/callback"
         fun defaultHttpClient(): OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(8, TimeUnit.SECONDS)
             .readTimeout(12, TimeUnit.SECONDS)
